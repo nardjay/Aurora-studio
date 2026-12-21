@@ -3,6 +3,8 @@ export const scriptReference = [
     { group: 'Lifecycle', name: 'Start', code: 'onStart(api) {\n    api.log("Ready");\n},' },
     { group: 'Lifecycle', name: 'Update', code: 'onUpdate(dt, api) {\n    \n},' },
     { group: 'Lifecycle', name: 'Collision', code: 'onCollision(event, api) {\n    if (event.phase === "enter") api.log(event.b);\n},' },
+    { group: 'Messaging', name: 'Broadcast a message', code: 'api.broadcast("door:open", { openedBy: api.entityId });' },
+    { group: 'Messaging', name: 'Listen for a message', code: 'api.onMessage("door:open", (payload, message) => {\n    api.log(message.senderId, payload.openedBy);\n});' },
     { group: 'Character', name: 'StarterPlayer defaults', code: 'const { walkSpeed, sprintSpeed, jumpPower } = api.starterPlayer;' },
     { group: 'Character', name: 'Camera-relative direction', code: 'const direction = api.character.getMoveDirection(x, z);' },
     { group: 'Character', name: 'Move with keys or click', code: 'const dir = api.character.getMoveDirection(\\n    api.input.getAxis("moveLeft", "moveRight"),\\n    api.input.getAxis("moveForward", "moveBackward")\\n);\\napi.character.move(dir.x, dir.z, { speed: 5 });' },

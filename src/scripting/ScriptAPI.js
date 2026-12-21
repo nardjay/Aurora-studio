@@ -11,7 +11,8 @@ export function createScriptContext({
     runtime,
     input,
     audio,
-    physics
+    physics,
+    messages
 }) {
     const getEntity = (id = entityId) => engine.sceneManager.getEntity(id);
     const getObject3D = (id = entityId) => engine.sceneManager.getObject3D(id);
@@ -128,6 +129,15 @@ export function createScriptContext({
         // Scene queries & spawning
         getChildren(id = entityId) {
             return engine.sceneManager.getChildren(id).map(entity => ({ id: entity.id, name: entity.name }));
+        },
+        broadcast(channel, payload = null) {
+            return messages?.broadcast(channel, payload, entityId) ?? 0;
+        },
+        onMessage(channel, callback) {
+            if (typeof callback !== 'function' || !messages) return () => {};
+            const off = messages.subscribe(channel, callback, getEntity()?.name || entityId);
+            subscriptions.add(off);
+            return () => { off(); subscriptions.delete(off); };
         },
         camera: Object.freeze({
             follow: (id = entityId) => { runtime.followTarget = id; },

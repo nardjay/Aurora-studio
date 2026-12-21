@@ -3,11 +3,13 @@
  */
 
 import { ScriptLoader } from './ScriptLoader.js?v=ui20';
-import { createScriptContext } from './ScriptAPI.js?v=ui23';
+import { createScriptContext } from './ScriptAPI.js?v=broadcast1';
+import { ScriptMessageBus } from './ScriptMessageBus.js?v=1';
 import { generateId } from '../utils/Helpers.js';
 
 export const DEFAULT_SCRIPT_TEMPLATE = `// Aurora 3D Script (ES Module)
 // Lifecycle: onStart(api), onUpdate(dt, api), onDestroy(api), onCollision(event, api)
+// Communicate across scripts with api.broadcast(channel, payload) and api.onMessage(channel, callback).
 
 export default {
     speed: 45,
@@ -59,6 +61,7 @@ export class ScriptManager {
         this.loader = new ScriptLoader();
         this.scripts = new Map(); // scriptId -> { id, name, source, updatedAt }
         this.instances = []; // active runtime script instances
+        this.messageBus = new ScriptMessageBus(logger);
     }
 
     createScript(name = 'NewScript.js', source = DEFAULT_SCRIPT_TEMPLATE) {
@@ -124,7 +127,8 @@ export class ScriptManager {
                     const hooks = await this.loader.loadModuleFromSource(script.source, script.name);
                     api = createScriptContext({
                         entityId: entity.id,
-                        ...contextFactoryDeps
+                        ...contextFactoryDeps,
+                        messages: this.messageBus
                     });
                     const runtimeEntry = {
                         entityId: entity.id,
@@ -146,6 +150,7 @@ export class ScriptManager {
     }
 
     updateAll(dt) {
+        this.messageBus.flush();
         const frameEntries = [...this.instances];
         for (const entry of frameEntries) {
             if (!this.instances.includes(entry) || !entry.hooks.onUpdate) continue;
@@ -186,6 +191,7 @@ export class ScriptManager {
             try { entry.api._dispose?.(); }
             catch (err) { this.logger?.warn(`Script cleanup error (${entry.name}): ${err.message}`, err); }
         }
+        this.messageBus.clear();
         this.loader.cleanup();
     }
 }

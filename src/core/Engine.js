@@ -14,7 +14,7 @@ import { Renderer } from '../rendering/Renderer.js';
 import { EditorCamera } from '../rendering/Camera.js?v=nav26';
 import { LightingSystem } from '../rendering/Lighting.js?v=lighting10';
 import { PhysicsWorld } from '../physics/PhysicsWorld.js?v=character17';
-import { ScriptManager } from '../scripting/ScriptManager.js?v=prism19';
+import { ScriptManager } from '../scripting/ScriptManager.js?v=broadcast1';
 import { AnimationManager } from '../animation/AnimationManager.js';
 import { AudioManager } from '../audio/AudioManager.js';
 import { InputManager } from '../runtime/InputManager.js';

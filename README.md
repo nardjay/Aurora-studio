@@ -11,7 +11,7 @@ Aurora Studio is an offline-first, browser-based 3D scene editor and runtime. Bu
 - 3D viewport with scene hierarchy, inspector, transform tools, and selectable editor layouts.
 - Primitive meshes, model assets, materials, lighting, cameras, and scene settings.
 - Play, pause, restart, and stop controls with physics simulation and collision callbacks.
-- ES-module entity scripts with lifecycle hooks and APIs for input, transforms, physics, audio, and UI.
+- ES-module entity scripts with lifecycle hooks, channel-based broadcast messaging, and APIs for input, transforms, physics, audio, and UI.
 - Animation timeline, asset browser, runtime profiler, and optional runtime mesh instancing.
 - Project/scene JSON import and export, project ZIP backup/restore, and standalone game ZIP export.
 

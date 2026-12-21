@@ -1,6 +1,6 @@
 // JavaScript script workspace for Aurora Studio.
 import { icon } from './Icons.js';
-import { scriptReference } from './ScriptReference.js?v=ui23';
+import { scriptReference } from './ScriptReference.js?v=broadcast1';
 import { escapeHtml } from '../utils/Helpers.js';
 
 function highlight(source) {
