@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { PhysicsWorld } from '../src/physics/PhysicsWorld.js';
 import { createScriptContext } from '../src/scripting/ScriptAPI.js';
 import { CHARACTER_SCRIPT_TEMPLATE } from '../src/scripting/ScriptManager.js';
+import { createBlockCharacter, CHARACTER_SCRIPT } from '../src/core/BlockCharacter.js';
 
 const physics = new PhysicsWorld();
 physics.addBody('floor', { type: 'static' }, {
@@ -30,6 +31,26 @@ assert.equal(api.character.jump(7), true);
 assert.equal(api.getVelocity().y, 7);
 assert.equal(api.character.jump(7), false);
 assert.ok(CHARACTER_SCRIPT_TEMPLATE.includes('api.character.move'));
+
+const modelEntities = [];
+const mockScene = {
+    createEntity(type, options = {}) {
+        const entity = { id: `avatar-${modelEntities.length}`, type, ...options };
+        modelEntities.push(entity);
+        return entity;
+    }
+};
+const mockScripts = {
+    getAllScripts: () => [],
+    createScript: (name, source) => ({ id: 'avatar-script', name, source })
+};
+const avatar = createBlockCharacter(mockScene, mockScripts);
+assert.equal(avatar.name, 'Character', 'the toolbar inserts a generic Character, not the Pizza Chef');
+assert.deepEqual(avatar.scale, [0.26, 0.26, 0.26], 'the inserted character uses a compact avatar scale');
+assert.deepEqual(avatar.physics.collider.size, [3.5, 4.8, 1.8], 'the character collider matches its smaller proportions');
+assert.ok(modelEntities.some(entity => entity.parentId === avatar.id && entity.name === 'Head' && entity.type === 'sphere'), 'the inserted character has a rounded head');
+assert.ok(modelEntities.some(entity => entity.name === 'Hair') && modelEntities.some(entity => entity.name === 'Chest badge'), 'the inserted character has its own detailed, non-chef model');
+assert.ok(avatar.scripts.length && CHARACTER_SCRIPT.includes('Math.exp(-dt * 13)'), 'the inserted character retains smooth articulated movement');
 physics.clear();
 assert.equal(api.character.isGrounded(), false);
 console.log('PASS character.test.js');

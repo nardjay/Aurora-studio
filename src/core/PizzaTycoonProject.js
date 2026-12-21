@@ -1,5 +1,5 @@
 import { generateId } from '../utils/Helpers.js';
-import { CHARACTER_SCRIPT } from './BlockCharacter.js?v=traversal-animation1';
+import { CHARACTER_SCRIPT } from './BlockCharacter.js?v=compact-avatar2';
 
 const tycoonSource = `export default {
     onStart(api) {

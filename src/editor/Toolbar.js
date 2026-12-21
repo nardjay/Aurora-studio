@@ -5,7 +5,7 @@ import { SceneTools } from './SceneTools.js?v=scene22';
 
 import { escapeHtml, downloadText } from '../utils/Helpers.js';
 import { icon } from './Icons.js';
-import { createBlockCharacter } from '../core/BlockCharacter.js?v=traversal-animation1';
+import { createBlockCharacter } from '../core/BlockCharacter.js?v=compact-avatar2';
 import { ModelTools } from './ModelTools.js?v=scene23';
 
 export class Toolbar {
@@ -67,7 +67,7 @@ export class Toolbar {
                         </select>` + tool('focus','Focus','focus')) +
                     group('History', tool('undo','Undo','undo') + tool('redo','Redo','redo'))
                 )}
-                ${page('Model', group('Character', `<button class="ribbon-tool" id="tb-character">${icon('cube', 22)}<span>Character</span></button>`) + group('Insert objects',
+                ${page('Model', group('Character', `<button class="ribbon-tool" id="tb-character" title="Insert a compact, articulated player character">${icon('cube', 22)}<span>Character</span></button>`) + group('Insert objects',
                     [['cube','Part','cube'],['sphere','Sphere','sphere'],['cylinder','Cylinder','cylinder'],['plane','Plane','plane'],['cone','Cone','cone'],['torus','Torus','torus'],['capsule','Capsule','capsule'],['modelGroup','Model','modelGroup'],['folder','Folder','group'],['directionalLight','Light','light'],['camera','Camera','camera']].map(([type,label,glyph]) =>
                         `<button class="ribbon-tool insert-tool" data-insert="${type}">${icon(glyph, 22)}<span>${label}</span></button>`).join('')
                 ) + group('Organize', `<button class="ribbon-tool" id="tb-group-model">${icon('modelGroup', 22)}<span>Group Model</span></button>
@@ -108,8 +108,8 @@ export class Toolbar {
             const root = createBlockCharacter(this.engine.sceneManager, this.engine.scriptManager);
             this.editor.selectEntity(root.id);
             this.editor.focusSelected();
-            this.engine.recordUndoSnapshot('Add Block Character');
-            this.editor.toast('Character added. Press Play to move with WASD and jump with Space.');
+            this.engine.recordUndoSnapshot('Add Character');
+            this.editor.toast('Character added. WASD to move, Space to jump, Shift to sprint.');
         });
         this.container.querySelectorAll('[data-insert]').forEach(button => {
             button.addEventListener('click', () => {
