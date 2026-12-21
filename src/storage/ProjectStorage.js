@@ -130,6 +130,47 @@ export class ProjectStorage {
         }
     }
 
+    async listPersonalToolboxModels() {
+        let records;
+        if (this._memoryMode) records = Array.from(this._memMeta, ([key, value]) => ({ key, value }));
+        else {
+            try { records = await this.db.getAll('meta'); }
+            catch (err) {
+                await this._activateMemoryFallback(err);
+                records = Array.from(this._memMeta, ([key, value]) => ({ key, value }));
+            }
+        }
+        return records.filter(record => record.key?.startsWith('toolboxModel:')).map(record => record.value).filter(Boolean);
+    }
+
+    async savePersonalToolboxModel(model) {
+        const record = { key: `toolboxModel:${model.id}`, value: model };
+        if (this._memoryMode) {
+            this._memMeta.set(record.key, record.value);
+            return model;
+        }
+        try { await this.db.put('meta', record); }
+        catch (err) {
+            await this._activateMemoryFallback(err);
+            this._memMeta.set(record.key, record.value);
+        }
+        return model;
+    }
+
+    async deletePersonalToolboxModel(modelId) {
+        const key = `toolboxModel:${modelId}`;
+        if (this._memoryMode) {
+            this._memMeta.delete(key);
+            return true;
+        }
+        try { return await this.db.delete('meta', key); }
+        catch (err) {
+            await this._activateMemoryFallback(err);
+            this._memMeta.delete(key);
+            return true;
+        }
+    }
+
     async setLastProjectId(projectId) {
         if (this._memoryMode) {
             this._memMeta.set('lastProjectId', projectId);

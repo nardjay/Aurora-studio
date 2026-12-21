@@ -19,8 +19,8 @@ import { AnimationManager } from '../animation/AnimationManager.js';
 import { AudioManager } from '../audio/AudioManager.js';
 import { InputManager } from '../runtime/InputManager.js';
 import { GameRuntime } from '../runtime/GameRuntime.js?v=controls18';
-import { ProjectStorage } from '../storage/ProjectStorage.js';
-import { ExportManager } from '../storage/ExportManager.js?v=scale-no-move2';
+import { ProjectStorage } from '../storage/ProjectStorage.js?v=toolbox27';
+import { ExportManager } from '../storage/ExportManager.js?v=toolbox27';
 import { logger } from '../utils/Logger.js';
 
 export class Engine {

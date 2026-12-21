@@ -12,7 +12,9 @@ const scene2 = { ...scene, id: 's2', entities: [{ id: 'e1', type: 'model', paren
     audio: { assetId: 'asset1' } }] };
 const project = { id: 'p1', name: 'Test', activeSceneId: 's2', scenes: [scene, scene2],
     scripts: [{ id: 'a', name: 'Same.js', source: 'export default {};' },
-        { id: 'b', name: 'Same.js', source: 'export default { onStart() {} };' }], animations: { clips: [] } };
+        { id: 'b', name: 'Same.js', source: 'export default { onStart() {} };' }], animations: { clips: [] },
+    customToolboxModels: [{ id: 'custom1', name: 'Saved Crate', trees: [{ entity: { type: 'cube', name: 'Box' }, children: [] }], scripts: [],
+        assets: [{ id: 'model-texture', name: 'texture.png', type: 'texture', mimeType: 'image/png', data: new Uint8Array([9,8,7]).buffer }] }] };
 const assets = [{ id: 'asset1', name: 'sample.bin', type: 'other', data: new Uint8Array([1,2,3]).buffer }];
 const exporter = new ExportManager(null);
 const archive = await exporter.buildProjectZip(project, assets);
@@ -26,6 +28,8 @@ assert.notEqual(imported.assets[0].id, 'asset1');
 assert.equal(imported.project.scenes[1].entities[0].modelAssetId, imported.assets[0].id);
 assert.equal(imported.project.scenes[1].entities[0].material.mapAssetId, imported.assets[0].id);
 assert.equal(imported.project.scenes[1].entities[0].audio.assetId, imported.assets[0].id);
+assert.equal(imported.project.customToolboxModels[0].name, 'Saved Crate');
+assert.deepEqual([...new Uint8Array(imported.project.customToolboxModels[0].assets[0].data)], [9,8,7]);
 await assert.rejects(exporter.importProjectZip(createZip([{ path: 'project.json', data: '{}' }])), /Unsupported ZIP archive/);
 
 const originalFetch = globalThis.fetch;

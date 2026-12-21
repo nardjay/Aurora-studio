@@ -1,11 +1,10 @@
 /**
- * Toolbox.js - Bottom drawer tab with insertable built-in procedural models.
- * Every model is an assembly of primitive entities parented under one Group entity.
+ * Toolbox.js - Searchable model Toolbox with built-in prefabs and saved user models.
  */
 
 import * as THREE from '../../vendor/three/three.module.min.js';
-import { escapeHtml } from '../utils/Helpers.js';
-import { icon } from './Icons.js';
+import { deepClone, escapeHtml, generateId } from '../utils/Helpers.js';
+import { icon } from './Icons.js?v=toolbox27';
 
 /** Compact part descriptor: primitive type, name, transform, color, and material extras. */
 function part(type, name, position, scale, color, extra = {}) {
@@ -14,7 +13,9 @@ function part(type, name, position, scale, color, extra = {}) {
 
 const CATEGORY_LABELS = {
     all: 'All',
+    pinned: 'Pinned',
     favorites: 'Favorites',
+    myModels: 'My Models',
     nature: 'Nature',
     structures: 'Structures',
     props: 'Props',
@@ -203,46 +204,107 @@ export class Toolbox {
         this.search = '';
         this.selectedModelId = MODELS[0]?.id || null;
         this.spawnCount = 0;
-        try {
-            this.favorites = new Set(JSON.parse(globalThis.localStorage?.getItem('aurora.toolbox.favorites') || '[]'));
-        } catch { this.favorites = new Set(); }
+        this.customModels = [];
+        this.loadedProjectId = null;
+        this.favorites = this._readIdSet('aurora.toolbox.favorites');
+        this.pinned = this._readIdSet('aurora.toolbox.pinned');
         this.render();
+        this._loadCustomModels();
+    }
+
+    _readIdSet(key) {
+        try { return new Set(JSON.parse(globalThis.localStorage?.getItem(key) || '[]')); }
+        catch { return new Set(); }
+    }
+
+    _writeIdSet(key, values) {
+        try { globalThis.localStorage?.setItem(key, JSON.stringify([...values])); } catch {}
+    }
+
+    _treeEntities(tree, output = []) {
+        if (!tree?.entity) return output;
+        output.push(tree.entity);
+        for (const child of tree.children || []) this._treeEntities(child, output);
+        return output;
+    }
+
+    _allModels() {
+        const custom = this.customModels.map(model => {
+            const entities = (model.trees || []).flatMap(tree => this._treeEntities(tree, []));
+            return {
+                ...model,
+                custom: true,
+                category: 'myModels',
+                icon: 'modelGroup',
+                description: model.description || 'A model saved from your scene.',
+                parts: entities.map(entity => ({ type: entity.type, name: entity.name }))
+            };
+        });
+        return [...MODELS, ...custom];
+    }
+
+    async _loadCustomModels() {
+        const project = this.engine.projectManager.currentProject;
+        const projectId = project?.id || null;
+        if (this.loadedProjectId === projectId) return;
+        this.loadedProjectId = projectId;
+        try {
+            const personal = await this.engine.projectManager.storage.listPersonalToolboxModels();
+            const byId = new Map(personal.map(model => [model.id, model]));
+            for (const model of project?.customToolboxModels || []) byId.set(model.id, model);
+            this.customModels = [...byId.values()].sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
+            this.render();
+        } catch (error) {
+            this.editor.toast(`Could not load saved Toolbox models: ${error.message}`, 'warn');
+        }
     }
 
     _getFiltered() {
         const term = this.search.trim().toLowerCase();
-        return MODELS.filter(model => {
+        const models = this._allModels().filter(model => {
             if (this.category === 'favorites' && !this.favorites.has(model.id)) return false;
-            if (!['all', 'favorites'].includes(this.category) && model.category !== this.category) return false;
+            if (this.category === 'pinned' && !this.pinned.has(model.id)) return false;
+            if (this.category === 'myModels' && !model.custom) return false;
+            if (!['all', 'favorites', 'pinned', 'myModels'].includes(this.category) && model.category !== this.category) return false;
             if (!term) return true;
             const haystack = [model.name, model.description || '', CATEGORY_LABELS[model.category], ...(model.tags || [])]
                 .join(' ').toLowerCase();
             return haystack.includes(term);
         });
+        return models.sort((a, b) => Number(this.pinned.has(b.id)) - Number(this.pinned.has(a.id)));
     }
 
     render() {
+        const models = this._allModels();
         const chips = Object.entries(CATEGORY_LABELS).map(([category, label]) => {
-            const count = category === 'all' ? MODELS.length : category === 'favorites'
-                ? this.favorites.size : MODELS.filter(model => model.category === category).length;
+            const count = category === 'all' ? models.length : category === 'favorites'
+                ? models.filter(model => this.favorites.has(model.id)).length : category === 'pinned'
+                    ? models.filter(model => this.pinned.has(model.id)).length : category === 'myModels'
+                        ? models.filter(model => model.custom).length
+                        : models.filter(model => model.category === category).length;
             return `<button class="chip-btn ${this.category === category ? 'active' : ''}" data-cat="${category}" aria-pressed="${this.category === category}">${label}<span>${count}</span></button>`;
         }).join('');
 
         this.container.innerHTML = `
             <div class="toolbox-toolbar">
                 <label class="toolbox-search">
-                    ${icon('search', 14)}
+                    ${icon('search', 16)}
                     <input class="toolbox-search-input" type="search" placeholder="Search prefabs, tags..." aria-label="Search toolbox prefabs" />
                     <kbd>Enter</kbd>
                 </label>
-                <div class="toolbox-results" aria-live="polite"></div>
+                <div class="toolbox-toolbar-actions">
+                    <div class="toolbox-results" aria-live="polite"></div>
+                    <button class="btn-primary toolbox-save-model" type="button" title="Save selected scene objects to My Models">
+                        ${icon('plus', 15)} Create model from selection
+                    </button>
+                </div>
             </div>
             <div class="toolbox-filters" role="tablist" aria-label="Toolbox categories">${chips}</div>
             <div class="toolbox-workspace">
-                <div class="toolbox-grid" role="listbox" aria-label="Built-in models"></div>
+                <div class="toolbox-grid" role="listbox" aria-label="Toolbox models"></div>
                 <aside class="toolbox-details" aria-live="polite"></aside>
             </div>
-            <div class="toolbox-footer"><span>Built from editable primitive parts</span><span>Click a card to inspect · double-click to insert</span></div>
+            <div class="toolbox-footer"><span>Save your selection to My Models · models are stored with this project and in My Toolbox</span><span>Use the pin for quick access</span></div>
         `;
 
         const input = this.container.querySelector('.toolbox-search-input');
@@ -272,7 +334,9 @@ export class Toolbox {
             });
             this._renderGrid();
         }));
+        this.container.querySelector('.toolbox-save-model')?.addEventListener('click', () => this._saveSelectionAsModel());
         this._renderGrid();
+        this._loadCustomModels();
     }
 
     _renderGrid() {
@@ -284,13 +348,21 @@ export class Toolbox {
 
         grid.innerHTML = models.length ? models.map(model => `
             <article class="toolbox-card ${model.id === this.selectedModelId ? 'selected' : ''}" data-model="${model.id}"
-                role="option" aria-selected="${model.id === this.selectedModelId}" tabindex="0" title="Click to inspect ${escapeHtml(model.name)}">
+                role="option" aria-selected="${model.id === this.selectedModelId}" tabindex="0" title="Select ${escapeHtml(model.name)} to inspect it">
                 <button class="toolbox-card-main" type="button" data-select-model="${model.id}">
                     <span class="toolbox-card-icon">${icon(model.icon, 20)}</span>
                     <span class="toolbox-card-meta">
                         <span class="toolbox-card-name">${escapeHtml(model.name)}</span>
                         <span class="toolbox-card-sub">${CATEGORY_LABELS[model.category]} · ${model.parts.length} parts</span>
                     </span>
+                </button>
+                <button class="toolbox-pin ${this.pinned.has(model.id) ? 'active' : ''}" type="button"
+                    data-pin="${model.id}" aria-label="${this.pinned.has(model.id) ? 'Unpin' : 'Pin'} ${escapeHtml(model.name)}" aria-pressed="${this.pinned.has(model.id)}" title="${this.pinned.has(model.id) ? 'Unpin' : 'Pin'} for quick access">
+                    ${icon('pin', 15)}
+                </button>
+                <button class="toolbox-card-insert" type="button" data-insert-model="${model.id}"
+                    aria-label="Insert ${escapeHtml(model.name)} into scene" title="Insert ${escapeHtml(model.name)} into scene">
+                    ${icon('plus', 17)}
                 </button>
                 <button class="toolbox-favorite ${this.favorites.has(model.id) ? 'active' : ''}" type="button"
                     data-favorite="${model.id}" aria-label="${this.favorites.has(model.id) ? 'Remove from' : 'Add to'} favorites" aria-pressed="${this.favorites.has(model.id)}">
@@ -299,15 +371,15 @@ export class Toolbox {
             </article>
         `).join('') : `
             <div class="toolbox-empty">
-                ${icon('search', 22)}
-                <strong>${this.category === 'favorites' && !this.search ? 'No favorites yet' : 'No prefabs found'}</strong>
-                <span>${this.category === 'favorites' && !this.search ? 'Tap the star on a model to save it here.' : 'Try another search term or category.'}</span>
+                ${icon(this.category === 'pinned' ? 'pin' : 'search', 22)}
+                <strong>${this.category === 'favorites' && !this.search ? 'No favorites yet' : this.category === 'pinned' && !this.search ? 'Nothing pinned yet' : this.category === 'myModels' && !this.search ? 'Your model library is empty' : 'No models found'}</strong>
+                <span>${this.category === 'favorites' && !this.search ? 'Star a model to save it here.' : this.category === 'pinned' && !this.search ? 'Pin any model for quick access.' : this.category === 'myModels' && !this.search ? 'Select scene objects and choose Create model from selection.' : 'Try another search term or category.'}</span>
             </div>`;
 
         grid.querySelectorAll('.toolbox-card').forEach(card => {
             const select = () => this._selectModel(card.dataset.model);
             card.addEventListener('click', event => {
-                if (event.target.closest('[data-favorite]')) return;
+                if (event.target.closest('[data-favorite], [data-insert-model], [data-pin]')) return;
                 select();
             });
             card.addEventListener('dblclick', () => this._insert(card.dataset.model));
@@ -317,6 +389,18 @@ export class Toolbox {
             });
         });
         grid.querySelectorAll('[data-select-model]').forEach(button => button.addEventListener('click', () => this._selectModel(button.dataset.selectModel)));
+        grid.querySelectorAll('[data-insert-model]').forEach(button => button.addEventListener('click', event => {
+            event.stopPropagation();
+            this._insert(button.dataset.insertModel);
+        }));
+        grid.querySelectorAll('[data-pin]').forEach(button => button.addEventListener('click', event => {
+            event.stopPropagation();
+            const id = button.dataset.pin;
+            if (this.pinned.has(id)) this.pinned.delete(id);
+            else this.pinned.add(id);
+            this._writeIdSet('aurora.toolbox.pinned', this.pinned);
+            this._renderGrid();
+        }));
         grid.querySelectorAll('[data-favorite]').forEach(button => button.addEventListener('click', event => {
             event.stopPropagation();
             const id = button.dataset.favorite;
@@ -336,34 +420,218 @@ export class Toolbox {
     _renderDetails() {
         const details = this.container.querySelector('.toolbox-details');
         if (!details) return;
-        const model = MODELS.find(item => item.id === this.selectedModelId);
+        const model = this._allModels().find(item => item.id === this.selectedModelId);
         if (!model) {
-            details.innerHTML = `<div class="toolbox-detail-empty">Select a prefab to see its details.</div>`;
+            details.innerHTML = `<div class="toolbox-detail-empty">Select a model to see its details.</div>`;
             return;
         }
         const types = [...new Set(model.parts.map(partData => partData.type))];
         details.innerHTML = `
             <div class="toolbox-preview-art"><span class="toolbox-preview-glow"></span>${icon(model.icon, 40)}</div>
-            <div class="toolbox-detail-category">${CATEGORY_LABELS[model.category]}</div>
+            <div class="toolbox-detail-category">${CATEGORY_LABELS[model.category] || 'Model'}</div>
             <h3>${escapeHtml(model.name)}</h3>
-            <p class="toolbox-description">${escapeHtml(model.description || `Editable ${CATEGORY_LABELS[model.category].toLowerCase()} prefab assembled from primitive parts.`)}</p>
+            <p class="toolbox-description">${escapeHtml(model.description || `Editable ${String(CATEGORY_LABELS[model.category] || 'model').toLowerCase()} assembled from scene objects.`)}</p>
             <div class="toolbox-detail-stats"><span><b>${model.parts.length}</b> parts</span><span><b>${types.length}</b> shape types</span></div>
             <div class="toolbox-tags">${(model.tags || types).map(tag => `<span>${escapeHtml(tag)}</span>`).join('')}</div>
             <button class="btn-primary toolbox-insert" type="button" ${this.engine.runtime.state !== 'stopped' ? 'disabled' : ''}>
                 ${icon('plus', 15)} Insert into scene <kbd>Enter</kbd>
             </button>
-            <small class="toolbox-detail-note">The inserted model stays grouped; every part can be edited in Explorer.</small>
+            ${model.custom ? '<div class="toolbox-model-actions"><button class="btn-secondary toolbox-rename-model" type="button">Rename</button><button class="btn-secondary toolbox-delete-model" type="button">Remove</button></div>' : ''}
+            <small class="toolbox-detail-note">Inserted models stay grouped; parts remain editable in Explorer.</small>
         `;
         details.querySelector('.toolbox-insert').addEventListener('click', () => this._insert(model.id));
+        details.querySelector('.toolbox-rename-model')?.addEventListener('click', () => this._renameCustomModel(model.id));
+        details.querySelector('.toolbox-delete-model')?.addEventListener('click', () => this._deleteCustomModel(model.id));
     }
 
-    _insert(modelId) {
-        const model = MODELS.find(item => item.id === modelId);
+    async _saveSelectionAsModel() {
+        if (this.engine.runtime.state !== 'stopped') {
+            this.editor.toast('Stop the scene before saving a Toolbox model.', 'warn');
+            return;
+        }
+        const sm = this.engine.sceneManager;
+        const selectedIds = this.editor.selectedIds || [];
+        const roots = this.editor.explorerClipboard?.roots(selectedIds) || selectedIds.filter(id => sm.getEntity(id));
+        if (!roots.length) {
+            this.editor.toast('Select one or more scene objects first.', 'warn');
+            return;
+        }
+        const selected = sm.getEntity(selectedIds.at(-1)) || sm.getEntity(roots[0]);
+        const suggestedName = selected?.name || 'My Model';
+        const name = globalThis.prompt?.('Save selection as a Toolbox model:', suggestedName)?.trim();
+        if (!name) return;
+
+        const bounds = new THREE.Box3();
+        for (const id of roots) {
+            const object = sm.getObject3D(id);
+            if (!object) continue;
+            object.updateWorldMatrix(true, true);
+            bounds.expandByObject(object);
+        }
+        const pivot = new THREE.Vector3();
+        if (bounds.isEmpty()) sm.getObject3D(roots[0])?.getWorldPosition(pivot);
+        else bounds.getCenter(pivot);
+
+        const scripts = new Map();
+        const usedAssets = new Set();
+        const collect = (id, isRoot = false) => {
+            const entity = sm.getEntity(id);
+            const object = sm.getObject3D(id);
+            if (!entity || !object) return null;
+            const data = deepClone(entity);
+            delete data.id;
+            if (isRoot) {
+                object.updateWorldMatrix(true, false);
+                const worldPosition = object.getWorldPosition(new THREE.Vector3()).sub(pivot);
+                const worldQuaternion = object.getWorldQuaternion(new THREE.Quaternion());
+                const worldScale = object.getWorldScale(new THREE.Vector3());
+                const worldRotation = new THREE.Euler().setFromQuaternion(worldQuaternion, 'XYZ');
+                data.parentId = null;
+                data.position = [worldPosition.x, worldPosition.y, worldPosition.z];
+                data.rotation = [THREE.MathUtils.radToDeg(worldRotation.x), THREE.MathUtils.radToDeg(worldRotation.y), THREE.MathUtils.radToDeg(worldRotation.z)];
+                data.scale = [worldScale.x, worldScale.y, worldScale.z];
+            }
+            for (const scriptId of entity.scripts || []) {
+                const script = this.engine.scriptManager.getScript(scriptId);
+                if (script) scripts.set(scriptId, deepClone(script));
+            }
+            if (entity.modelAssetId) usedAssets.add(entity.modelAssetId);
+            if (entity.audio?.assetId) usedAssets.add(entity.audio.assetId);
+            for (const key of ['mapAssetId', 'normalMapAssetId', 'roughnessMapAssetId', 'metalnessMapAssetId']) {
+                if (entity.material?.[key]) usedAssets.add(entity.material[key]);
+            }
+            return {
+                entity: data,
+                children: sm.getChildren(id).map(child => collect(child.id, false)).filter(Boolean)
+            };
+        };
+        const trees = roots.map(id => collect(id, true)).filter(Boolean);
+        const projectManager = this.engine.projectManager;
+        const assets = (projectManager.assets || []).filter(asset => usedAssets.has(asset.id)).map(asset => deepClone(asset));
+        const now = Date.now();
+        const model = {
+            id: generateId('toolbox'), name, trees, scripts: [...scripts.values()], assets,
+            createdAt: now, updatedAt: now
+        };
+
+        try {
+            const project = projectManager.currentProject;
+            project.customToolboxModels = [...(project.customToolboxModels || []).filter(item => item.id !== model.id), deepClone(model)];
+            await projectManager.saveCurrentProject();
+            await projectManager.storage.savePersonalToolboxModel(model);
+            this.customModels = [model, ...this.customModels.filter(item => item.id !== model.id)];
+            this.loadedProjectId = project.id;
+            this.category = 'myModels';
+            this.selectedModelId = model.id;
+            this.render();
+            this.editor.toast(`Saved ${name} to My Models and this project.`);
+        } catch (error) {
+            this.editor.toast(`Could not save Toolbox model: ${error.message}`, 'error');
+        }
+    }
+
+    async _renameCustomModel(modelId) {
+        const model = this.customModels.find(item => item.id === modelId);
+        if (!model) return;
+        const name = globalThis.prompt?.('Rename Toolbox model:', model.name)?.trim();
+        if (!name || name === model.name) return;
+        const updated = { ...model, name, updatedAt: Date.now() };
+        const projectManager = this.engine.projectManager;
+        try {
+            await projectManager.storage.savePersonalToolboxModel(updated);
+            const project = projectManager.currentProject;
+            project.customToolboxModels = (project.customToolboxModels || []).map(item => item.id === modelId ? deepClone(updated) : item);
+            await projectManager.saveCurrentProject();
+            this.customModels = this.customModels.map(item => item.id === modelId ? updated : item);
+            this.render();
+            this.editor.toast(`Renamed model to ${name}.`);
+        } catch (error) {
+            this.editor.toast(`Could not rename Toolbox model: ${error.message}`, 'error');
+        }
+    }
+
+    async _deleteCustomModel(modelId) {
+        const model = this.customModels.find(item => item.id === modelId);
+        if (!model || !globalThis.confirm?.(`Remove “${model.name}” from My Toolbox and this project?`)) return;
+        const projectManager = this.engine.projectManager;
+        try {
+            await projectManager.storage.deletePersonalToolboxModel(modelId);
+            const project = projectManager.currentProject;
+            project.customToolboxModels = (project.customToolboxModels || []).filter(item => item.id !== modelId);
+            await projectManager.saveCurrentProject();
+            this.customModels = this.customModels.filter(item => item.id !== modelId);
+            this.favorites.delete(modelId);
+            this.pinned.delete(modelId);
+            this._writeIdSet('aurora.toolbox.favorites', this.favorites);
+            this._writeIdSet('aurora.toolbox.pinned', this.pinned);
+            this.selectedModelId = null;
+            this._renderGrid();
+            this.editor.toast(`Removed ${model.name} from My Models.`);
+        } catch (error) {
+            this.editor.toast(`Could not remove Toolbox model: ${error.message}`, 'error');
+        }
+    }
+
+    async _insertCustomModel(model) {
+        const sm = this.engine.sceneManager;
+        const projectManager = this.engine.projectManager;
+        const selectedId = this.editor.selectedIds.at(-1) || null;
+        const selected = selectedId ? sm.getEntity(selectedId) : null;
+        const containerTypes = new Set(['empty', 'group', 'modelGroup', 'folder', 'model']);
+        const parentId = selected && containerTypes.has(selected.type) ? selected.id : null;
+        const selectedObject = selectedId ? sm.getObject3D(selectedId) : null;
+        const origin = this.engine.editorCamera.controls.target.clone();
+        if (selectedObject) selectedObject.getWorldPosition(origin);
+        const index = this.spawnCount++;
+        const offsetX = index === 0 ? 0 : ((index - 1) % 3 - 1) * 4;
+        const offsetZ = index === 0 ? 0 : (Math.floor((index - 1) / 3) + 1) * 4;
+        const position = parentId ? [offsetX, 0, offsetZ] : [origin.x + offsetX, 0, origin.z + offsetZ];
+        const root = sm.createEntity('modelGroup', { name: model.name, parentId, position });
+        const assetIds = new Map();
+        const scriptIds = new Map();
+        try {
+            for (const asset of model.assets || []) {
+                const copy = await projectManager.addAsset({
+                    name: asset.name, type: asset.type, folder: asset.folder || '/',
+                    mimeType: asset.mimeType, data: asset.data
+                });
+                assetIds.set(asset.id, copy.id);
+            }
+            for (const script of model.scripts || []) {
+                scriptIds.set(script.id, this.engine.scriptManager.createScript(script.name, script.source).id);
+            }
+            const createTree = (tree, parent) => {
+                if (!tree?.entity) return;
+                const data = deepClone(tree.entity);
+                delete data.id;
+                data.parentId = parent;
+                data.scripts = (data.scripts || []).flatMap(id => scriptIds.has(id) ? [scriptIds.get(id)] : []);
+                if (data.modelAssetId && assetIds.has(data.modelAssetId)) data.modelAssetId = assetIds.get(data.modelAssetId);
+                if (data.audio?.assetId && assetIds.has(data.audio.assetId)) data.audio.assetId = assetIds.get(data.audio.assetId);
+                for (const key of ['mapAssetId', 'normalMapAssetId', 'roughnessMapAssetId', 'metalnessMapAssetId']) {
+                    if (data.material?.[key] && assetIds.has(data.material[key])) data.material[key] = assetIds.get(data.material[key]);
+                }
+                const created = sm.createEntity(data.type, data);
+                for (const child of tree.children || []) createTree(child, created.id);
+            };
+            for (const tree of model.trees || []) createTree(tree, root.id);
+            this.editor.selectEntity(root.id);
+            this.editor.hierarchy.setExpanded(root.id, true);
+            this.engine.recordUndoSnapshot(`Insert ${model.name}`);
+            this.editor.toast(`Inserted ${model.name}`);
+        } catch (error) {
+            this.editor.toast(`Could not insert ${model.name}: ${error.message}`, 'error');
+        }
+    }
+
+    async _insert(modelId) {
+        const model = this._allModels().find(item => item.id === modelId);
         if (!model) return;
         if (this.engine.runtime.state !== 'stopped') {
             this.editor.toast('Stop the scene before inserting toolbox models.', 'warn');
             return;
         }
+        if (model.custom) return this._insertCustomModel(model);
 
         const sm = this.engine.sceneManager;
         const selectedId = this.editor.selectedIds.at(-1) || null;

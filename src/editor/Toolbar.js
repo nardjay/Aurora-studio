@@ -34,11 +34,9 @@ export class Toolbar {
         const group = (name, content) => `<div class="ribbon-group"><div class="ribbon-tools">${content}</div><span class="ribbon-caption">${name}</span></div>`;
         this.container.innerHTML = `
             <div class="studio-titlebar">
-                <div class="studio-brand"><span class="studio-mark">${icon('studio', 25)}</span><span>Aurora <b>Studio</b></span></div>
                 <button id="tb-menu" class="title-action" title="Main menu">${icon('menu', 17)} <span>Menu</span></button>
                 <button id="tb-settings" class="title-action" title="Studio settings">${icon('settings', 18)}</button>
                 <button id="tb-workspace-focus" class="title-action" title="Toggle focus workspace">${icon(this.editor.studioMenu?.layout.focus ? 'collapse' : 'expand', 17)}</button>
-                <div class="studio-divider"></div>
                 <nav class="ribbon-tabs" aria-label="Studio tools">
                     ${['Home','Model','View'].map(t => `<button class="ribbon-tab ${t === this.activeTab ? 'active' : ''}" data-ribbon-tab="${t}" aria-pressed="${t === this.activeTab}">${t}</button>`).join('')}
                 </nav>

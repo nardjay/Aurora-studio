@@ -65,5 +65,10 @@ const loaded = await storage.getProject('p1');
 assert.equal(loaded.name, 'Test Project');
 await storage.deleteProject('p1');
 assert.equal(await storage.getProject('p1'), null);
+const personalModel = { id: 'toolbox-model-1', name: 'Test Model', trees: [] };
+await storage.savePersonalToolboxModel(personalModel);
+assert.deepEqual(await storage.listPersonalToolboxModels(), [personalModel]);
+await storage.deletePersonalToolboxModel(personalModel.id);
+assert.deepEqual(await storage.listPersonalToolboxModels(), []);
 
-console.log('PASS storage.test.js (ZIP round-trip, CRC32 vector, ProjectStorage CRUD)');
+console.log('PASS storage.test.js (ZIP round-trip, CRC32 vector, ProjectStorage CRUD, personal Toolbox)');

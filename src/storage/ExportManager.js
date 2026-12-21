@@ -16,6 +16,17 @@ export class ExportManager {
      */
     async buildProjectZip(project, assets = []) {
         const entries = [];
+        const toolboxModels = (project.customToolboxModels || []).map((model) => {
+            const modelAssets = (model.assets || []).map((asset) => {
+                const filePath = asset.data
+                    ? `toolbox-assets/${sanitizeFilename(model.id)}/${sanitizeFilename(asset.id + '_' + asset.name)}`
+                    : null;
+                if (filePath) entries.push({ path: filePath, data: new Uint8Array(asset.data) });
+                const { data, ...metadata } = asset;
+                return { ...metadata, filePath };
+            });
+            return { ...model, assets: modelAssets };
+        });
         const manifest = {
             format: 'aurora-3d-project',
             version: '1.0.0',
@@ -25,6 +36,7 @@ export class ExportManager {
             createdAt: project.createdAt,
             updatedAt: Date.now(),
             assetFolders: project.assetFolders || [],
+            customToolboxModels: toolboxModels,
             assets: assets.map((a) => ({
                 id: a.id,
                 name: a.name,
@@ -115,6 +127,26 @@ export class ExportManager {
         if (manifest.assets !== undefined && !Array.isArray(manifest.assets)) {
             throw new Error('Invalid project manifest: assets must be a list.');
         }
+        if (manifest.customToolboxModels !== undefined && !Array.isArray(manifest.customToolboxModels)) {
+            throw new Error('Invalid project manifest: custom Toolbox models must be a list.');
+        }
+        const customToolboxModels = (manifest.customToolboxModels || []).map((model) => {
+            if (!model || typeof model.id !== 'string' || typeof model.name !== 'string' || !Array.isArray(model.trees)) {
+                throw new Error('Project archive contains an invalid custom Toolbox model.');
+            }
+            const modelAssets = (model.assets || []).map((meta) => {
+                if (!meta || typeof meta.id !== 'string') throw new Error('Custom Toolbox model contains invalid asset metadata.');
+                if (!meta.filePath) return { ...meta, data: null };
+                if (typeof meta.filePath !== 'string' || !meta.filePath.startsWith('toolbox-assets/') ||
+                    meta.filePath.split('/').some(part => !part || part === '.' || part === '..')) {
+                    throw new Error('Custom Toolbox model contains an invalid asset path.');
+                }
+                const raw = files.get(meta.filePath);
+                if (!raw) throw new Error(`Project archive is missing Toolbox asset data: ${meta.name || meta.id}`);
+                return { ...meta, size: raw.byteLength, data: raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength) };
+            });
+            return { ...model, assets: modelAssets };
+        });
 
         const scenes = [];
         for (const [path, bytes] of files.entries()) {
@@ -183,6 +215,7 @@ export class ExportManager {
             scenes,
             scripts,
             animations,
+            customToolboxModels,
             assetFolders: manifest.assetFolders || [],
             createdAt: Date.now(),
             updatedAt: Date.now()

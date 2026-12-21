@@ -46,7 +46,8 @@ const paths = {
   chevronRight: '<path d="m9 6 6 6-6 6"/>',
   chevronDown: '<path d="m6 9 6 6 6-6"/>',
   modelGroup: '<path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/><path d="m7 5 9 5"/>',
-  plus: '<path d="M12 4v16M4 12h16"/>'
+  plus: '<path d="M12 4v16M4 12h16"/>',
+  pin: '<path d="M8 3h8l-1 6 2 2v2H7v-2l2-2zM12 13v8"/>'
 };
 export function icon(name, size = 18) {
   return `<svg class="ui-icon" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] || paths.cube}</svg>`;

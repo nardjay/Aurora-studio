@@ -11,8 +11,8 @@ import { Viewport } from './Viewport.js?v=worldoutline1';
 import { HierarchyPanel } from './Hierarchy.js?v=children-menu1';
 import { InspectorPanel } from './Inspector.js?v=ui23';
 import { AssetBrowser } from './AssetBrowser.js?v=studio3';
-import { Toolbox } from './Toolbox.js?v=toolbox26';
-import { Toolbar } from './Toolbar.js?v=global-local1';
+import { Toolbox } from './Toolbox.js?v=toolbox27';
+import { Toolbar } from './Toolbar.js?v=toolbox27';
 import { ScriptEditorPanel } from './ScriptEditor.js?v=ui23';
 import { AnimationPanel } from './AnimationPanel.js';
 import { escapeHtml, isEditableElement } from '../utils/Helpers.js';
@@ -67,7 +67,10 @@ export class Editor {
             this.inspector.render();
         });
         e.on('undo:changed', () => this.toolbar.render());
-        e.on('project:changed', () => this.toolbar.render());
+        e.on('project:changed', () => {
+            this.toolbar.render();
+            if (this.activeBottomTab === 'toolbox') this.toolbox?.render();
+        });
         e.on('assets:changed', () => {
             this.hierarchy?.render();
             if (this.activeBottomTab === 'assets') this.assetBrowser?.render();
@@ -405,7 +408,8 @@ export class Editor {
     _renderBottomTab() {
         const body = this.dom.bottomBody;
         if (!body) return;
-        this.dom.bottomDrawer.classList.remove('script-expanded');
+        this.dom.bottomDrawer.classList.remove('script-expanded', 'toolbox-expanded');
+        if (this.activeBottomTab === 'toolbox') this.dom.bottomDrawer.classList.add('toolbox-expanded');
         requestAnimationFrame(() => this.engine.resize());
         if (this.activeBottomTab === 'assets') {
             this.assetBrowser = new AssetBrowser(body, this.engine, this);
