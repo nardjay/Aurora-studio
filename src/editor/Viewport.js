@@ -4,7 +4,7 @@
 
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { TransformGizmo } from './TransformGizmo.js?v=global-local2';
-import { SelectionOutline } from './SelectionOutline.js?v=character5';
+import { SelectionOutline } from './SelectionOutline.js?v=worldoutline1';
 
 export class Viewport {
     constructor(engine, container, editor) {

@@ -7,7 +7,7 @@ import { icon } from './Icons.js';
  * Editor.js - Master editor shell connecting toolbar, viewport, hierarchy, inspector, bottom drawer, shortcuts, and modals.
  */
 
-import { Viewport } from './Viewport.js?v=global-local2';
+import { Viewport } from './Viewport.js?v=worldoutline1';
 import { HierarchyPanel } from './Hierarchy.js?v=children-menu1';
 import { InspectorPanel } from './Inspector.js?v=ui23';
 import { AssetBrowser } from './AssetBrowser.js?v=studio3';
