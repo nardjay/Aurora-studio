@@ -1,4 +1,4 @@
-import { renderServiceInspector } from './ServiceInspector.js?v=ui21';
+import { renderServiceInspector } from './ServiceInspector.js?v=ui23';
 import { icon } from './Icons.js';
 /**
  * Inspector.js - Live property editor for transforms, materials, lights, cameras, physics, audio, and scripts.

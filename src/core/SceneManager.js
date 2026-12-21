@@ -7,6 +7,7 @@ import { GLTFLoader } from '../../vendor/three/addons/loaders/GLTFLoader.js';
 import { OBJLoader } from '../../vendor/three/addons/loaders/OBJLoader.js';
 import { generateId, degToRad, radToDeg, deepClone, roundTo } from '../utils/Helpers.js';
 import { createDefaultMaterialData, buildThreeMaterial, updateThreeMaterial } from '../rendering/Materials.js';
+import { anchorObjectBounds, getObjectWorldBounds } from './TransformMath.js';
 
 export function createEmptyScene(name = 'Main Scene') {
     return {
@@ -17,7 +18,8 @@ export function createEmptyScene(name = 'Main Scene') {
             ambientIntensity: 0.35,
             environmentEnabled: true,
             gravity: -9.81,
-            shadowsEnabled: true
+            shadowsEnabled: true,
+            starterPlayer: { walkSpeed: 4, sprintSpeed: 7, jumpPower: 6 }
         },
         entities: []
     };
@@ -404,8 +406,18 @@ export class SceneManager {
             obj.rotation.set(degToRad(entity.rotation[0]), degToRad(entity.rotation[1]), degToRad(entity.rotation[2]));
         }
         if (patch.scale) {
-            entity.scale = [...patch.scale];
+            const nextScale = patch.scale.map(value => Math.max(0.001, Math.abs(Number(value) || 0)));
+            const changedAxes = ['x', 'y', 'z'].filter((axis, index) => nextScale[index] !== obj.scale[axis]);
+            const oldBounds = changedAxes.length ? getObjectWorldBounds(obj) : null;
+            entity.scale = nextScale;
             obj.scale.set(entity.scale[0], entity.scale[1], entity.scale[2]);
+            obj.updateMatrix();
+            obj.updateMatrixWorld(true);
+            if (oldBounds && !oldBounds.isEmpty()) {
+                const newBounds = getObjectWorldBounds(obj);
+                for (const axis of changedAxes) anchorObjectBounds(obj, oldBounds, newBounds, axis, 1);
+                entity.position = obj.position.toArray().map(value => roundTo(value));
+            }
         }
         if (patch.castShadow !== undefined && obj.isMesh) {
             entity.castShadow = Boolean(patch.castShadow);
@@ -612,7 +624,9 @@ export class SceneManager {
             this.clearScene();
             this.sceneId = sceneData.id || generateId('scn');
             this.sceneName = sceneData.name || 'Main Scene';
-            this.settings = { ...createEmptyScene().settings, ...(sceneData.settings || {}) };
+            const defaults = createEmptyScene().settings;
+            this.settings = { ...defaults, ...(sceneData.settings || {}) };
+            this.settings.starterPlayer = { ...defaults.starterPlayer, ...(sceneData.settings?.starterPlayer || {}) };
 
             const list = Array.isArray(sceneData.entities) ? sceneData.entities : [];
             // First pass: create entities without parenting so parent IDs exist

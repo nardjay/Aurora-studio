@@ -4,8 +4,8 @@ import { buildPrismRunProject } from './PrismRunProject.js';
  */
 
 import { generateId, deepClone, remapProjectAssetReferences } from '../utils/Helpers.js';
-import { createEmptyScene } from './SceneManager.js';
-import { DEFAULT_SCRIPT_TEMPLATE } from '../scripting/ScriptManager.js';
+import { createEmptyScene } from './SceneManager.js?v=scale6axis1';
+import { DEFAULT_SCRIPT_TEMPLATE } from '../scripting/ScriptManager.js?v=ui23';
 
 /** Normalize a folder path to '/a/b' form ('/' for root, no trailing slash). */
 function normalizeFolderPath(folder) {

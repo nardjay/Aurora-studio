@@ -4,11 +4,14 @@ import { icon } from './Icons.js';
 import { escapeHtml, generateId } from '../utils/Helpers.js';
 
 const services = [
+    ['players', 'Players', 'group'],
     ['lighting', 'Lighting', 'light'],
-    ['scripts', 'Script Storage', 'code'],
-    ['assets', 'Asset Storage', 'folder'],
-    ['sounds', 'Sound Service', 'audio'],
-    ['ui', 'UI', 'layers']
+    ['assets', 'ReplicatedStorage', 'folder'],
+    ['scripts', 'ServerScriptService', 'code'],
+    ['ui', 'StarterGui', 'layers'],
+    ['starterPlayer', 'StarterPlayer', 'modelGroup'],
+    ['sounds', 'SoundService', 'audio'],
+    ['animations', 'Animations', 'rotate']
 ];
 
 export class ServiceExplorer {
@@ -37,10 +40,12 @@ export class ServiceExplorer {
     get ui() { return this.engine.sceneManager.settings.uiElements || []; }
 
     children(key) {
+        if (key === 'players') return [['player:local', 'LocalPlayer', 'group']];
         if (key === 'lighting') return this.lights().map(e => ['light:' + e.id, e.name, 'light']);
         if (key === 'scripts') return this.engine.scriptManager.getAllScripts().map(s => ['script:' + s.id, s.name, 'code']);
         if (key === 'assets') return this.engine.projectManager.assets.map(a => ['asset:' + a.id, a.name, a.type === 'audio' ? 'audio' : a.type === 'texture' ? 'image' : 'cube']);
         if (key === 'sounds') return this.engine.projectManager.assets.filter(a => a.type === 'audio').map(a => ['asset:' + a.id, a.name, 'audio']);
+        if (key === 'animations') return this.engine.animationManager.clips.map(clip => ['animation:' + clip.id, clip.name, 'rotate']);
         if (key === 'ui' || key.startsWith('ui:')) {
             const parent = key === 'ui' ? null : key.slice(3);
             return this.ui.filter(e => (e.parentId || null) === parent).map(e => ['ui:' + e.id, e.name, e.type === 'Frame' ? 'layers' : e.type === 'Button' ? 'focus' : 'edit']);
@@ -71,9 +76,9 @@ export class ServiceExplorer {
         const branch = ([key, label, glyph], depth, builtin) => {
             if (!this.matches(key, label, term)) return '';
             const children = this.children(key);
-            const add = ['lighting','scripts','assets','sounds','ui'].includes(key) ||
+            const add = ['lighting','scripts','assets','sounds','ui','animations'].includes(key) ||
                 (key.startsWith('ui:') && this.ui.find(e => e.id === key.slice(3))?.type === 'Frame');
-            const expandable = ['lighting','scripts','assets','sounds','ui'].includes(key) || children.length > 0;
+            const expandable = ['players','lighting','scripts','assets','sounds','ui','animations'].includes(key) || children.length > 0;
             const open = this.expanded.has(key) || !!term;
             if (key === 'lighting') {
                 return this.row(key, label, glyph, depth, builtin, true, true) +
@@ -96,6 +101,7 @@ export class ServiceExplorer {
             row.addEventListener('click', e => {
                 if (e.target.closest('button')) return;
                 this.editor.selectService(key);
+                if (key.startsWith('animation:')) this.engine.animationManager.setActiveClip(key.slice(10));
             });
             row.addEventListener('dblclick', () => {
                 if (key.startsWith('script:')) this.editor.openScript(key.slice(7));
@@ -112,11 +118,13 @@ export class ServiceExplorer {
             row.addEventListener('contextmenu', e => {
                 e.preventDefault();
                 this.editor.selectService(key);
-                const canAdd = ['lighting','scripts','assets','sounds','ui'].includes(key) || this.ui.find(x => 'ui:' + x.id === key)?.type === 'Frame';
+                const canAdd = ['lighting','scripts','assets','sounds','ui','animations'].includes(key) || this.ui.find(x => 'ui:' + x.id === key)?.type === 'Frame';
                 const actions = [];
                 if (canAdd) actions.push(['Add', 'plus', () => this.addMenu(key, e.clientX, e.clientY)]);
                 if (key.startsWith('script:')) actions.push(['Open script', 'code', () => this.editor.openScript(key.slice(7))]);
+                if (key.startsWith('animation:')) actions.push(['Set active clip', 'play', () => this.engine.animationManager.setActiveClip(key.slice(10))]);
                 if (key.startsWith('ui:')) actions.push(['Delete', 'close', () => this.deleteUI(key.slice(3))]);
+                else if (key.startsWith('animation:')) actions.push(['Delete', 'close', () => this.deleteAnimation(key.slice(10))]);
                 else actions.push(['Delete', 'close', null]);
                 this.hierarchy.showActions(e.clientX, e.clientY, actions);
             });
@@ -135,6 +143,21 @@ export class ServiceExplorer {
         }
         if (key === 'scripts') {
             this.editor.requestCreateScript({ storage: true });
+            return;
+        }
+        if (key === 'animations') {
+            this.hierarchy.showActions(x, y, [['New animation clip', 'plus', async () => {
+                const clips = this.engine.animationManager.clips;
+                let index = 1;
+                while (clips.some(clip => clip.name.toLowerCase() === `animation ${index}`)) index++;
+                const clip = this.engine.animationManager.createClip(`Animation ${index}`);
+                this.expanded.add('animations');
+                this.editor.selectService('animation:' + clip.id);
+                this.engine.recordUndoSnapshot('Create Animation Clip');
+                this.hierarchy.render();
+                try { await this.engine.projectManager.saveCurrentProject(); }
+                catch (err) { this.engine.logger?.error(`Could not save animation: ${err.message}`, err); }
+            }]]);
             return;
         }
         if (key === 'assets' || key === 'sounds') {
@@ -172,6 +195,16 @@ export class ServiceExplorer {
         this.editor.selectService('ui:' + element.id);
         this.renderOverlay();
         this.engine.recordUndoSnapshot('Add UI ' + type);
+    }
+
+    async deleteAnimation(id) {
+        if (this.engine.runtime.state !== 'stopped') return;
+        this.engine.animationManager.deleteClip(id);
+        this.editor.selectService('animations');
+        this.hierarchy.render();
+        this.engine.recordUndoSnapshot('Delete Animation Clip');
+        try { await this.engine.projectManager.saveCurrentProject(); }
+        catch (err) { this.engine.logger?.error(`Could not save animation: ${err.message}`, err); }
     }
 
     deleteUI(id) {

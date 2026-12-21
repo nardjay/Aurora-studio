@@ -8,19 +8,19 @@ import * as THREE from '../../vendor/three/three.module.min.js';
 import { EventSystem } from './EventSystem.js';
 import { ResourceManager } from './ResourceManager.js';
 import { UndoManager } from './UndoManager.js';
-import { SceneManager } from './SceneManager.js?v=prism15';
-import { ProjectManager } from './ProjectManager.js?v=scene24';
+import { SceneManager } from './SceneManager.js?v=scale6axis1';
+import { ProjectManager } from './ProjectManager.js?v=scene26';
 import { Renderer } from '../rendering/Renderer.js';
 import { EditorCamera } from '../rendering/Camera.js?v=nav26';
 import { LightingSystem } from '../rendering/Lighting.js?v=lighting10';
 import { PhysicsWorld } from '../physics/PhysicsWorld.js?v=character17';
-import { ScriptManager } from '../scripting/ScriptManager.js?v=prism16';
+import { ScriptManager } from '../scripting/ScriptManager.js?v=prism19';
 import { AnimationManager } from '../animation/AnimationManager.js';
 import { AudioManager } from '../audio/AudioManager.js';
 import { InputManager } from '../runtime/InputManager.js';
 import { GameRuntime } from '../runtime/GameRuntime.js?v=controls18';
 import { ProjectStorage } from '../storage/ProjectStorage.js';
-import { ExportManager } from '../storage/ExportManager.js?v=scene25';
+import { ExportManager } from '../storage/ExportManager.js?v=scale6axis1';
 import { logger } from '../utils/Logger.js';
 
 export class Engine {
@@ -103,16 +103,30 @@ export class Engine {
 
     recordUndoSnapshot(label = 'Edit') {
         if (this.runtime.state !== 'stopped') return;
-        const json = JSON.stringify(this.sceneManager.serialize());
-        this.undo.pushState(label, json);
+        const snapshot = {
+            scene: this.sceneManager.serialize(),
+            animations: this.animationManager.serialize()
+        };
+        this.undo.pushState(label, JSON.stringify(snapshot));
         this.events.emit('undo:changed');
+    }
+
+    _restoreUndoSnapshot(serialized) {
+        const snapshot = JSON.parse(serialized);
+        // Accept scene-only snapshots written by older sessions.
+        if (snapshot && snapshot.scene) {
+            this.sceneManager.loadSceneData(snapshot.scene);
+            if (snapshot.animations) this.animationManager.load(snapshot.animations);
+        } else {
+            this.sceneManager.loadSceneData(snapshot);
+        }
     }
 
     performUndo() {
         if (this.runtime.state !== 'stopped') return;
         const entry = this.undo.undo();
         if (!entry) return;
-        this.sceneManager.loadSceneData(JSON.parse(entry.snapshot));
+        this._restoreUndoSnapshot(entry.snapshot);
         this.events.emit('undo:changed');
         this.logger.info(`Undo: ${entry.label}`);
     }
@@ -121,7 +135,7 @@ export class Engine {
         if (this.runtime.state !== 'stopped') return;
         const entry = this.undo.redo();
         if (!entry) return;
-        this.sceneManager.loadSceneData(JSON.parse(entry.snapshot));
+        this._restoreUndoSnapshot(entry.snapshot);
         this.events.emit('undo:changed');
         this.logger.info(`Redo: ${entry.label}`);
     }

@@ -1,6 +1,6 @@
 // JavaScript script workspace for Aurora Studio.
 import { icon } from './Icons.js';
-import { scriptReference } from './ScriptReference.js?v=ui21';
+import { scriptReference } from './ScriptReference.js?v=ui23';
 import { escapeHtml } from '../utils/Helpers.js';
 
 function highlight(source) {
@@ -36,7 +36,11 @@ export class ScriptEditorPanel {
         this.container.innerHTML = `
             <div class="script-workspace">
                 <aside class="script-library">
-                    <div class="script-library-head"><strong>Scripts</strong><button id="scr-new-btn" class="script-icon-action" title="New script">${icon('plus', 17)}</button></div>
+                    <div class="script-library-head"><strong>Scripts</strong><div class="script-library-actions">
+                        <button id="scr-import-btn" class="script-icon-action" title="Import JavaScript file">${icon('upload', 16)}</button>
+                        <button id="scr-new-btn" class="script-icon-action" title="New script">${icon('plus', 17)}</button>
+                        <input id="scr-import-file" type="file" accept=".js,text/javascript" hidden>
+                    </div></div>
                     <div class="script-library-list">
                         ${scripts.length ? scripts.map(s => `
                             <button class="script-file ${s.id === active?.id ? 'active' : ''}" data-script-id="${escapeHtml(s.id)}">
@@ -53,6 +57,7 @@ export class ScriptEditorPanel {
                             <div class="script-bar-spacer"></div>
                             <button id="scr-reference-btn" class="script-small-btn" aria-expanded="false">API reference</button>
                             <button id="scr-attach-btn" class="script-small-btn" ${!selected || attached ? 'disabled' : ''} title="Attach to selected object">${icon('link', 15)} ${attached ? 'Attached' : 'Attach'}</button>
+                            <button id="scr-export-btn" class="script-small-btn">${icon('download', 15)} Export .js</button>
                             <button id="scr-save-btn" class="script-small-btn primary">${icon('save', 15)} Save</button>
                             <button id="scr-delete-btn" class="script-icon-action" title="Delete script">${icon('close', 16)}</button>
                             <button id="scr-expand-btn" class="script-icon-action" title="${expanded ? 'Collapse' : 'Expand'} script editor">${icon(expanded ? 'collapse' : 'expand', 16)}</button>
@@ -78,6 +83,38 @@ export class ScriptEditorPanel {
         const create = () => this.editor.requestCreateScript();
         q('#scr-new-btn')?.addEventListener('click', create);
         q('#scr-new-empty')?.addEventListener('click', create);
+        const importButton = q('#scr-import-btn');
+        const importInput = q('#scr-import-file');
+        importButton?.addEventListener('click', () => importInput?.click());
+        importInput?.addEventListener('change', async () => {
+            const file = importInput.files?.[0];
+            if (!file) return;
+            try {
+                if (!/\.js$/i.test(file.name)) throw new Error('Choose a .js file.');
+                const source = await file.text();
+                const rawBase = file.name.replace(/\.js$/i, '').trim() || 'ImportedScript';
+                let name = rawBase + '.js';
+                let suffix = 2;
+                while (manager.getAllScripts().some(script => script.name.toLowerCase() === name.toLowerCase())) {
+                    name = `${rawBase} (${suffix++}).js`;
+                }
+                const script = manager.createScript(name, source);
+                try {
+                    await this.engine.projectManager.saveCurrentProject();
+                } catch (err) {
+                    manager.deleteScript(script.id);
+                    throw err;
+                }
+                this.editor.engine.recordUndoSnapshot('Import Script');
+                this.editor.hierarchy.render();
+                this.editor.openScript(script.id);
+                this.editor.toast(`Imported script: ${name}`);
+            } catch (err) {
+                this.editor.toast(`Script import failed: ${err.message}`, 'error');
+            } finally {
+                importInput.value = '';
+            }
+        });
         this.container.querySelectorAll('[data-script-id]').forEach(button => {
             button.addEventListener('click', () => {
                 this.editor.activeScriptId = button.dataset.scriptId;
@@ -185,6 +222,15 @@ export class ScriptEditorPanel {
         };
         code.addEventListener('keydown', keyboard);
         name.addEventListener('keydown', keyboard);
+        q('#scr-export-btn').addEventListener('click', () => {
+            const blob = new Blob([code.value], { type: 'text/javascript;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = manager.getScript(active.id)?.name || 'Script.js';
+            link.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        });
         q('#scr-save-btn').addEventListener('click', save);
         q('#scr-expand-btn').addEventListener('click', () => {
             const shell = document.querySelector('.editor-shell');

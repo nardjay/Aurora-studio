@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { ExportManager } from '../src/storage/ExportManager.js';
-import { readZip } from '../src/storage/ZipUtil.js';
+import { createZip, readZip } from '../src/storage/ZipUtil.js';
 import { ProjectManager } from '../src/core/ProjectManager.js';
 import { parseSceneJson } from '../src/editor/SceneTools.js';
 
@@ -26,6 +26,7 @@ assert.notEqual(imported.assets[0].id, 'asset1');
 assert.equal(imported.project.scenes[1].entities[0].modelAssetId, imported.assets[0].id);
 assert.equal(imported.project.scenes[1].entities[0].material.mapAssetId, imported.assets[0].id);
 assert.equal(imported.project.scenes[1].entities[0].audio.assetId, imported.assets[0].id);
+await assert.rejects(exporter.importProjectZip(createZip([{ path: 'project.json', data: '{}' }])), /Unsupported ZIP archive/);
 
 const originalFetch = globalThis.fetch;
 globalThis.fetch = async path => {
@@ -33,6 +34,10 @@ globalThis.fetch = async path => {
     return new Response(bytes);
 };
 try {
+    const networkScript = { ...project, scripts: [{ id: 'net', name: 'Online.js', source: 'export default { onStart() { fetch("https://example.invalid"); } };' }] };
+    await assert.rejects(exporter.buildStandaloneGameZip(networkScript, {
+        ...scene2, entities: [{ ...scene2.entities[0], scripts: ['net'] }]
+    }, assets), /fetch\(\).*not allowed/);
     const game = await exporter.buildStandaloneGameZip({ ...project, name: '<script>alert(1)</script>' }, scene2, assets);
     const files = await readZip(game);
     for (const path of ['index.html','runtime.js','game-data.json','vendor/three.module.min.js',
@@ -41,6 +46,11 @@ try {
     const check = spawnSync(process.execPath, ['--input-type=module','--check'], { input: decode(files.get('runtime.js')), encoding: 'utf8' });
     assert.equal(check.status, 0, check.stderr);
     assert.ok(decode(files.get('serve.py')).includes('\nfrom pathlib'));
+    assert.ok(decode(files.get('README.txt')).includes('does not require an internet connection'));
+    assert.ok(decode(files.get('runtime.js')).includes('setVisible:'));
+    assert.ok(decode(files.get('runtime.js')).includes('getScale:'));
+    assert.ok(decode(files.get('runtime.js')).includes('starterPlayer: Object.freeze'));
+    assert.ok(decode(files.get('runtime.js')).includes('function setScaleAnchored'));
     assert.ok(decode(files.get('runtime/PlayCameraController.js')).includes('../vendor/three.module.min.js'));
     assert.equal(JSON.parse(decode(files.get('game-data.json'))).scene.id, 's2');
     const exportedHtml = decode(files.get('index.html'));

@@ -29,6 +29,11 @@ export function createScriptContext({
         get time() {
             return runtime.elapsedTime;
         },
+        starterPlayer: Object.freeze({
+            get walkSpeed() { return engine.sceneManager.settings?.starterPlayer?.walkSpeed ?? 4; },
+            get sprintSpeed() { return engine.sceneManager.settings?.starterPlayer?.sprintSpeed ?? 7; },
+            get jumpPower() { return engine.sceneManager.settings?.starterPlayer?.jumpPower ?? 6; }
+        }),
 
         // Transform helpers
         getPosition(id = entityId) {
@@ -69,6 +74,30 @@ export function createScriptContext({
                 z: radToDeg(obj.rotation.z)
             };
         },
+        getName(id = entityId) {
+            return getEntity(id)?.name ?? '';
+        },
+        setName(name, id = entityId) {
+            const value = String(name ?? '').trim();
+            const entity = getEntity(id);
+            const obj = getObject3D(id);
+            if (!entity || !obj || !value) return false;
+            entity.name = value;
+            obj.name = value;
+            return true;
+        },
+        isVisible(id = entityId) {
+            return getObject3D(id)?.visible ?? false;
+        },
+        setVisible(visible, id = entityId) {
+            const entity = getEntity(id);
+            const obj = getObject3D(id);
+            if (!entity || !obj) return false;
+            entity.visible = Boolean(visible);
+            obj.visible = entity.visible;
+            return true;
+        },
+
         setRotation(xDeg, yDeg, zDeg, id = entityId) {
             const obj = getObject3D(id);
             if (!obj) return;
@@ -87,9 +116,13 @@ export function createScriptContext({
             return { x: obj.scale.x, y: obj.scale.y, z: obj.scale.z };
         },
         setScale(x, y, z, id = entityId) {
-            const obj = getObject3D(id);
-            if (!obj) return;
-            obj.scale.set(Math.max(0.001, x), Math.max(0.001, y), Math.max(0.001, z));
+            const entity = getEntity(id);
+            if (!entity) return;
+            const positive = value => {
+                const number = Number(value);
+                return Number.isFinite(number) ? Math.max(0.001, number) : 0.001;
+            };
+            engine.sceneManager.updateEntity(id, { scale: [positive(x), positive(y), positive(z)] });
         },
 
         // Scene queries & spawning
@@ -164,7 +197,7 @@ export function createScriptContext({
             move(x, z, options = {}) {
                 const pb = physics.getBody(entityId);
                 if (!pb || pb.body.type !== 'dynamic') return false;
-                const speed = Math.max(0, Number(options.speed ?? 5));
+                const speed = Math.max(0, Number(options.speed ?? engine.sceneManager.settings?.starterPlayer?.walkSpeed ?? 4));
                 const length = Math.max(1, Math.hypot(x, z));
                 const vx = x / length * speed, vz = z / length * speed;
                 const v = pb.body.velocity;
@@ -180,7 +213,7 @@ export function createScriptContext({
                 }
                 return true;
             },
-            jump(speed = 7, maxSlopeDegrees = 50) {
+            jump(speed = engine.sceneManager.settings?.starterPlayer?.jumpPower ?? 6, maxSlopeDegrees = 50) {
                 const pb = physics.getBody(entityId);
                 if (!pb || pb.body.type !== 'dynamic' ||
                     runtime.elapsedTime - lastJumpTime < 0.12 ||

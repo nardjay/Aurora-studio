@@ -4,6 +4,7 @@
 
 import { createZip, readZip } from './ZipUtil.js';
 import { sanitizeFilename, downloadBlob, generateId, arrayBufferToBase64, escapeHtml, remapProjectAssetReferences } from '../utils/Helpers.js';
+import { assertScriptSourceAllowed } from '../scripting/ScriptLoader.js?v=ui21';
 
 export class ExportManager {
     constructor(engine) {
@@ -101,29 +102,59 @@ export class ExportManager {
         if (!projectFile) {
             throw new Error('ZIP archive is missing project.json');
         }
-        const manifest = JSON.parse(decoder.decode(projectFile));
+        let manifest;
+        try { manifest = JSON.parse(decoder.decode(projectFile)); }
+        catch (err) { throw new Error(`Invalid project manifest: ${err.message}`); }
+        if (!manifest || manifest.format !== 'aurora-3d-project') {
+            throw new Error('Unsupported ZIP archive: expected an Aurora Studio project.');
+        }
+        const majorVersion = Number(String(manifest.version || '1').split('.')[0]);
+        if (!Number.isFinite(majorVersion) || majorVersion > 1) {
+            throw new Error(`Unsupported Aurora project version: ${manifest.version}`);
+        }
+        if (manifest.assets !== undefined && !Array.isArray(manifest.assets)) {
+            throw new Error('Invalid project manifest: assets must be a list.');
+        }
 
         const scenes = [];
         for (const [path, bytes] of files.entries()) {
             if (path.startsWith('scenes/') && path.endsWith('.json')) {
-                scenes.push(JSON.parse(decoder.decode(bytes)));
+                try { scenes.push(JSON.parse(decoder.decode(bytes))); }
+                catch (err) { throw new Error(`Could not read ${path}: ${err.message}`); }
             }
+        }
+        if (!scenes.length) throw new Error('Project archive does not contain any scenes.');
+        const sceneIds = new Set();
+        for (const scene of scenes) {
+            if (!scene || typeof scene.id !== 'string' || !Array.isArray(scene.entities) || sceneIds.has(scene.id)) {
+                throw new Error('Project archive contains an invalid or duplicate scene.');
+            }
+            sceneIds.add(scene.id);
         }
 
         const scripts = [];
         const scriptManifestBytes = files.get('scripts/_manifest.json');
         if (scriptManifestBytes) {
-            const list = JSON.parse(decoder.decode(scriptManifestBytes));
+            let list;
+            try { list = JSON.parse(decoder.decode(scriptManifestBytes)); }
+            catch (err) { throw new Error(`Invalid scripts manifest: ${err.message}`); }
+            if (!Array.isArray(list)) throw new Error('Invalid scripts manifest: expected a list.');
+            const scriptIds = new Set();
             for (const item of list) {
-                const raw = files.get(item.filePath);
-                if (raw) {
-                    scripts.push({
-                        id: item.id,
-                        name: item.name,
-                        source: decoder.decode(raw),
-                        updatedAt: Date.now()
-                    });
+                if (!item || typeof item.id !== 'string' || !item.id || scriptIds.has(item.id) ||
+                    typeof item.filePath !== 'string' || !item.filePath.startsWith('scripts/') ||
+                    item.filePath.split('/').some(part => !part || part === '.' || part === '..')) {
+                    throw new Error('Scripts manifest contains an invalid or duplicate script entry.');
                 }
+                const raw = files.get(item.filePath);
+                if (!raw) throw new Error(`Project archive is missing script source: ${item.name || item.id}`);
+                scriptIds.add(item.id);
+                scripts.push({
+                    id: item.id,
+                    name: item.name || 'script.js',
+                    source: decoder.decode(raw),
+                    updatedAt: Date.now()
+                });
             }
         } else {
             for (const [path, bytes] of files.entries()) {
@@ -160,11 +191,13 @@ export class ExportManager {
         const assets = [];
         const assetIds = new Map();
         for (const meta of manifest.assets || []) {
-            const raw = files.get(meta.filePath);
-            if (!raw) continue;
-            if (!meta.id || assetIds.has(meta.id)) {
-                throw new Error('ZIP archive contains a missing or duplicate asset id.');
+            if (!meta || typeof meta.id !== 'string' || !meta.id || assetIds.has(meta.id) ||
+                typeof meta.filePath !== 'string' || !meta.filePath.startsWith('assets/') ||
+                meta.filePath.split('/').some(part => !part || part === '.' || part === '..')) {
+                throw new Error('ZIP archive contains an invalid or duplicate asset entry.');
             }
+            const raw = files.get(meta.filePath);
+            if (!raw) throw new Error(`Project archive is missing asset data: ${meta.name || meta.id}`);
             const id = generateId('ast');
             assetIds.set(meta.id, id);
             assets.push({
@@ -195,8 +228,14 @@ export class ExportManager {
     }
 
     async buildStandaloneGameZip(project, activeScene, assets = []) {
+        if (!project || !activeScene?.id || !Array.isArray(activeScene.entities)) {
+            throw new Error('Cannot export game: the project or active scene is invalid.');
+        }
+        const attachedScriptIds = new Set(activeScene.entities.flatMap(entity => entity.scripts || []));
+        for (const script of project.scripts || []) {
+            if (attachedScriptIds.has(script.id)) assertScriptSourceAllowed(script.source, script.name);
+        }
         const entries = [];
-        const safeName = sanitizeFilename(project.name || 'aurora-game');
 
         const loadFile = async path => {
             const response = await fetch(path);
@@ -281,7 +320,7 @@ export class ExportManager {
             entries.push({ path: 'physics/' + name, data: await response.text() });
         }
         entries.push({ path: 'serve.py', data: "from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer\nfrom pathlib import Path\nimport os\nos.chdir(Path(__file__).resolve().parent)\nprint('Open http://localhost:8000')\nThreadingHTTPServer(('127.0.0.1', 8000), SimpleHTTPRequestHandler).serve_forever()\n" });
-        entries.push({ path: 'README.txt', data: 'Run python serve.py, then open http://localhost:8000 in your browser.\nUse Ctrl+C in the terminal to stop the server.\n' });
+        entries.push({ path: 'README.txt', data: 'Offline game package. It uses only files included in this ZIP and does not require an internet connection.\nRun python serve.py, then open http://localhost:8000 in your browser. The local server is needed because browsers restrict ES modules when opened directly from file://.\nUse Ctrl+C in the terminal to stop the local server.\n' });
         return createZip(entries);
     }
 
@@ -415,6 +454,44 @@ async function boot() {
         }
     }
 
+    function shiftByWorldDelta(object, delta) {
+        if (!object.parent) object.position.add(delta);
+        else {
+            object.parent.updateWorldMatrix(true, false);
+            const worldStart = object.getWorldPosition(new THREE.Vector3());
+            const localStart = object.parent.worldToLocal(worldStart.clone());
+            const localEnd = object.parent.worldToLocal(worldStart.clone().add(delta));
+            object.position.add(localEnd.sub(localStart));
+        }
+        object.updateMatrix();
+        object.updateMatrixWorld(true);
+    }
+    function setScaleAnchored(id, x, y, z) {
+        const object = objMap.get(id), entity = entityMap.get(id);
+        if (!object || !entity) return false;
+        const positive = value => Number.isFinite(Number(value)) ? Math.max(0.001, Math.abs(Number(value))) : 0.001;
+        const scale = [positive(x), positive(y), positive(z)];
+        const axes = ['x', 'y', 'z'].filter((axis, index) => scale[index] !== object.scale[axis]);
+        if (axes.length) object.updateWorldMatrix(true, true);
+        const oldBounds = axes.length ? new THREE.Box3().setFromObject(object) : null;
+        object.scale.set(...scale);
+        object.updateMatrix();
+        object.updateMatrixWorld(true);
+        if (oldBounds && !oldBounds.isEmpty()) {
+            object.updateWorldMatrix(true, true);
+            const newBounds = new THREE.Box3().setFromObject(object);
+            for (const axis of axes) {
+                const delta = oldBounds.min[axis] - newBounds.min[axis];
+                const worldDelta = new THREE.Vector3();
+                worldDelta[axis] = delta;
+                shiftByWorldDelta(object, worldDelta);
+            }
+        }
+        entity.scale = scale;
+        entity.position = object.position.toArray();
+        return true;
+    }
+
     const bindings = { moveForward: ['KeyW','ArrowUp'], moveBackward: ['KeyS','ArrowDown'], moveLeft: ['KeyA','ArrowLeft'], moveRight: ['KeyD','ArrowRight'], sprint: ['ShiftLeft','ShiftRight'] };
     const keys = new Set();
     const isDown = key => keys.has(key) || (bindings[key] || []).some(c => keys.has(c));
@@ -531,6 +608,27 @@ async function boot() {
                 const api = {
                     entityId: ent.id,
                     get time() { return elapsed; },
+                    starterPlayer: Object.freeze({
+                        get walkSpeed() { return data.scene?.settings?.starterPlayer?.walkSpeed ?? 4; },
+                        get sprintSpeed() { return data.scene?.settings?.starterPlayer?.sprintSpeed ?? 7; },
+                        get jumpPower() { return data.scene?.settings?.starterPlayer?.jumpPower ?? 6; }
+                    }),
+                    getName: (id = ent.id) => entityMap.get(id)?.name || '',
+                    setName: (name, id = ent.id) => {
+                        const entity = entityMap.get(id), object = objMap.get(id);
+                        if (!entity || !object || !String(name ?? '').trim()) return false;
+                        entity.name = String(name).trim(); object.name = entity.name; return true;
+                    },
+                    isVisible: (id = ent.id) => objMap.get(id)?.visible ?? false,
+                    setVisible: (value, id = ent.id) => {
+                        const entity = entityMap.get(id), object = objMap.get(id);
+                        if (!entity || !object) return false;
+                        entity.visible = Boolean(value); object.visible = entity.visible; return true;
+                    },
+                    getScale: (id = ent.id) => {
+                        const object = objMap.get(id);
+                        return object ? { x: object.scale.x, y: object.scale.y, z: object.scale.z } : { x: 1, y: 1, z: 1 };
+                    },
                     camera: {
                         follow: (id = ent.id) => { followTarget = id; },
                         stopFollow: () => { followTarget = null; playCamera.stop(); },
@@ -542,10 +640,10 @@ async function boot() {
                         move: (x,z,opts = {}) => {
                             const b = physics.getBody(ent.id)?.body;
                             if (!b || b.type !== 'dynamic') return false;
-                            const len = Math.max(1, Math.hypot(x,z)), speed = opts.speed ?? 5;
+                            const len = Math.max(1, Math.hypot(x,z)), speed = opts.speed ?? data.scene?.settings?.starterPlayer?.walkSpeed ?? 4;
                             b.velocity.x = x / len * speed; b.velocity.z = z / len * speed; return true;
                         },
-                        jump: (speed = 7, slope = 50) => {
+                        jump: (speed = data.scene?.settings?.starterPlayer?.jumpPower ?? 6, slope = 50) => {
                             const b = physics.getBody(ent.id)?.body;
                             if (!b || !physics.isGrounded(ent.id, slope)) return false;
                             b.velocity.y = speed; return true;
@@ -570,7 +668,7 @@ async function boot() {
                     },
                     setRotation: (x,y,z,id=ent.id) => { const o = objMap.get(id); if (o) o.rotation.set(x*DEG2RAD,y*DEG2RAD,z*DEG2RAD); },
                     getRotation: (id=ent.id) => { const o = objMap.get(id); return o ? {x:o.rotation.x/DEG2RAD,y:o.rotation.y/DEG2RAD,z:o.rotation.z/DEG2RAD} : {x:0,y:0,z:0}; },
-                    setScale: (x,y,z,id=ent.id) => { const o = objMap.get(id); if (o) o.scale.set(x,y,z); },
+                    setScale: (x,y,z,id=ent.id) => setScaleAnchored(id, x, y, z),
                     getContacts: (id=ent.id) => physics.getContacts(id),
                     applyForce: (x,y,z,id=ent.id) => physics.getBody(id)?.body.applyForce(x,y,z),
                     getPosition: (id = ent.id) => { const o = objMap.get(id); return o ? { x: o.position.x, y: o.position.y, z: o.position.z } : { x:0,y:0,z:0 }; },

@@ -1,4 +1,4 @@
-import { CHARACTER_SCRIPT_TEMPLATE, DEFAULT_SCRIPT_TEMPLATE } from '../scripting/ScriptManager.js?v=ui20';
+import { CHARACTER_SCRIPT_TEMPLATE, DEFAULT_SCRIPT_TEMPLATE } from '../scripting/ScriptManager.js?v=ui23';
 import { ProfilerPanel } from './ProfilerPanel.js?v=perf16';
 import { ExplorerClipboard } from './ExplorerClipboard.js?v=clipboard10';
 import { StudioMenu } from './StudioMenu.js?v=nav26';
@@ -7,13 +7,13 @@ import { icon } from './Icons.js';
  * Editor.js - Master editor shell connecting toolbar, viewport, hierarchy, inspector, bottom drawer, shortcuts, and modals.
  */
 
-import { Viewport } from './Viewport.js?v=nav26';
-import { HierarchyPanel } from './Hierarchy.js?v=ui21';
+import { Viewport } from './Viewport.js?v=nav28';
+import { HierarchyPanel } from './Hierarchy.js?v=ui22';
 import { InspectorPanel } from './Inspector.js?v=ui23';
 import { AssetBrowser } from './AssetBrowser.js?v=studio3';
 import { Toolbox } from './Toolbox.js?v=toolbox26';
-import { Toolbar } from './Toolbar.js?v=clean27';
-import { ScriptEditorPanel } from './ScriptEditor.js?v=ui21';
+import { Toolbar } from './Toolbar.js?v=clean29';
+import { ScriptEditorPanel } from './ScriptEditor.js?v=ui23';
 import { AnimationPanel } from './AnimationPanel.js';
 import { escapeHtml, isEditableElement } from '../utils/Helpers.js';
 

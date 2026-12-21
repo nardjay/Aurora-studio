@@ -9,6 +9,8 @@ const starter = buildStarterProjectData();
 assert.ok(starter.scenes.length >= 1, 'Starter project must include a scene');
 assert.ok(starter.scenes[0].entities.length >= 4, 'Starter scene must include default objects');
 assert.ok(starter.scripts.length >= 1, 'Starter project must include an example script');
+assert.deepEqual(starter.scenes[0].settings.starterPlayer, { walkSpeed: 4, sprintSpeed: 7, jumpPower: 6 },
+    'StarterPlayer defaults are included for offline character behavior');
 
 const sm = new ScriptManager();
 const s1 = sm.createScript('Player.js', 'export default { onStart() {}, onUpdate(dt) {} };');

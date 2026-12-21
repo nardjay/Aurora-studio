@@ -6,15 +6,39 @@ export function renderServiceInspector(panel) {
     const { editor, engine, container } = panel;
     const key = editor.selectedService;
     const services = editor.hierarchy.services;
-    const names = { camera: 'Editor Camera', scripts: 'Script Storage', assets: 'Asset Storage', sounds: 'Sound Service', ui: 'UI' };
+    const names = {
+        camera: 'Editor Camera', players: 'Players', 'player:local': 'LocalPlayer', lighting: 'Lighting',
+        scripts: 'ServerScriptService', assets: 'ReplicatedStorage', sounds: 'SoundService',
+        ui: 'StarterGui', starterPlayer: 'StarterPlayer', animations: 'Animations'
+    };
+    const player = key === 'player:local';
     const script = key.startsWith('script:') ? engine.scriptManager.getScript(key.slice(7)) : null;
     const asset = key.startsWith('asset:') ? engine.projectManager.getAsset(key.slice(6)) : null;
     const ui = key.startsWith('ui:') ? services.ui.find(e => e.id === key.slice(3)) : null;
-    const title = script?.name || asset?.name || ui?.type || names[key] || 'Properties';
+    const animation = key.startsWith('animation:') ? engine.animationManager.clips.find(c => c.id === key.slice(10)) : null;
+    const title = script?.name || asset?.name || animation?.name || ui?.type || names[key] || 'Properties';
     const field = (label, id, value, type = 'text', extra = '') => `<div class="insp-row"><label for="${id}">${label}</label><input id="${id}" type="${type}" value="${escapeHtml(String(value ?? ''))}" ${extra}></div>`;
     let body = '';
-    if (script) {
+    if (player) {
+        body = '<div class="muted-note">Local offline player. Aurora does not connect to Roblox or any network player service.</div>' +
+            `<div class="insp-row"><label>Player</label><span>LocalPlayer</span></div>` +
+            `<div class="insp-row"><label>Network</label><span>Offline</span></div>`;
+    } else if (key === 'players') {
+        body = '<div class="muted-note">Local-only player service for testing. No online sessions or accounts are used.</div>';
+    } else if (key === 'starterPlayer') {
+        const settings = engine.sceneManager.settings.starterPlayer ||= { walkSpeed: 4, sprintSpeed: 7, jumpPower: 6 };
+        body = '<div class="muted-note">Offline player defaults used by Aurora character scripts.</div>' +
+            field('Walk speed', 'starter-walk', settings.walkSpeed, 'number', 'min="0" step="0.5"') +
+            field('Sprint speed', 'starter-sprint', settings.sprintSpeed, 'number', 'min="0" step="0.5"') +
+            field('Jump power', 'starter-jump', settings.jumpPower, 'number', 'min="0" step="0.5"');
+    } else if (script) {
         body = field('Name', 'service-name', script.name) + `<button class="script-small-btn" id="service-open">${icon('code', 15)} Open script</button>`;
+    } else if (animation) {
+        body = field('Name', 'animation-name', animation.name) +
+            field('Duration', 'animation-duration', animation.duration, 'number', 'min="0.1" step="0.1"') +
+            `<label class="insp-checks"><input id="animation-loop" type="checkbox" ${animation.loop ? 'checked' : ''}> Loop</label>` +
+            `<button class="script-small-btn" id="animation-active">${icon('play', 15)} Set active clip</button>` +
+            `<button class="script-small-btn" id="animation-delete">${icon('close', 15)} Delete clip</button>`;
     } else if (asset) {
         body = field('Name', 'service-name', asset.name) + `<div class="insp-row"><label>Type</label><span>${escapeHtml(asset.type)}</span></div>`;
         if (asset.type === 'audio') body += `<button class="script-small-btn" id="service-preview">${icon('play', 15)} Preview</button>`;
@@ -45,9 +69,14 @@ export function renderServiceInspector(panel) {
             field('Field of view', 'service-fov', camera.perspective.fov, 'number', 'min="10" max="120" step="1"') +
             field('Fly speed', 'service-fly-speed', camera.flySpeed, 'number', 'min="1" max="100" step="1"') +
             `<button class="script-small-btn" id="service-camera-reset">Reset view</button>`;
-    } else if (['scripts','assets','sounds','ui'].includes(key)) {
-        const label = key === 'scripts' ? 'New script' : key === 'ui' ? 'Add UI' : 'Import';
-        body = `<button class="script-small-btn" id="service-add">${icon('plus', 15)} ${label}</button>`;
+    } else if (['scripts','assets','sounds','ui','animations'].includes(key)) {
+        const label = key === 'scripts' ? 'New script' : key === 'ui' ? 'Add UI' :
+            key === 'animations' ? 'New animation clip' : 'Import';
+        const note = key === 'scripts' ? 'Scripts run in this offline Aurora project; there is no Roblox server.' :
+            key === 'assets' ? 'Project assets are stored locally; ReplicatedStorage does not sync online.' :
+            key === 'ui' ? 'StarterGui is the local game UI tree.' : '';
+        body = `<button class="script-small-btn" id="service-add">${icon('plus', 15)} ${label}</button>` +
+            (note ? `<div class="muted-note">${note}</div>` : '');
     }
     container.innerHTML = `<div class="panel-header"><span class="panel-title">${escapeHtml(title)}</span></div>
         <div class="panel-body inspector-body"><section class="insp-section">${body}</section></div>`;
@@ -71,6 +100,43 @@ export function renderServiceInspector(panel) {
         const r = e.currentTarget.getBoundingClientRect();
         services.addMenu(key, r.left, r.bottom);
     });
+    const persistAnimationEdit = async label => {
+        engine.recordUndoSnapshot(label);
+        editor.hierarchy.render();
+        try { await engine.projectManager.saveCurrentProject(); }
+        catch (err) { engine.logger?.error(`Could not save animation: ${err.message}`, err); }
+        panel.render();
+    };
+    for (const [id, prop] of [['starter-walk','walkSpeed'],['starter-sprint','sprintSpeed'],['starter-jump','jumpPower']]) {
+        on('#' + id, 'change', async e => {
+            const value = Number(e.target.value);
+            if (!Number.isFinite(value)) { panel.render(); return; }
+            engine.sceneManager.settings.starterPlayer[prop] = Math.max(0, value);
+            engine.recordUndoSnapshot('Change StarterPlayer ' + prop);
+            try { await engine.projectManager.saveCurrentProject(); }
+            catch (err) { engine.logger?.error(`Could not save StarterPlayer settings: ${err.message}`, err); }
+            panel.render();
+        });
+    }
+    on('#animation-name', 'change', e => {
+        const name = e.target.value.trim();
+        if (!name) { panel.render(); return; }
+        animation.name = name;
+        persistAnimationEdit('Rename Animation Clip');
+    });
+    on('#animation-duration', 'change', e => {
+        animation.duration = Math.max(0.1, Number(e.target.value) || 0.1);
+        persistAnimationEdit('Change Animation Duration');
+    });
+    on('#animation-loop', 'change', e => {
+        animation.loop = e.target.checked;
+        persistAnimationEdit('Change Animation Loop');
+    });
+    on('#animation-active', 'click', () => {
+        engine.animationManager.setActiveClip(animation.id);
+        editor.selectService('animation:' + animation.id);
+    });
+    on('#animation-delete', 'click', () => services.deleteAnimation(animation.id));
     on('#service-mode', 'change', e => {
         engine.editorCamera.setMode(e.target.value);
         editor.viewport.gizmo.syncCamera();

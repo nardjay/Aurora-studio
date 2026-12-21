@@ -5,7 +5,7 @@ import { SceneTools } from './SceneTools.js?v=scene22';
 
 import { escapeHtml, downloadText } from '../utils/Helpers.js';
 import { icon } from './Icons.js';
-import { createBlockCharacter } from '../core/BlockCharacter.js';
+import { createBlockCharacter } from '../core/BlockCharacter.js?v=player3';
 import { ModelTools } from './ModelTools.js?v=scene23';
 
 export class Toolbar {
@@ -61,8 +61,7 @@ export class Toolbar {
                     group('Transform', tool('select','Select (Q)','focus', mode === 'select' ? 'active' : '') +
                         tool('move','Move (1)','move', mode === 'translate' ? 'active' : '') +
                         tool('rotate','Rotate (2)','rotate', mode === 'rotate' ? 'active' : '') +
-                        tool('scale','Scale (3)','scale', mode === 'scale' ? 'active' : '') + tool('focus','Focus','focus') +
-                        `<label class="uniform-option"><input id="tb-uniform" type="checkbox" ${this.editor.viewport?.gizmo.uniformScale ? 'checked' : ''}> Uniform</label>`) +
+                        tool('scale','Scale (3)','scale', mode === 'scale' ? 'active' : '') + tool('focus','Focus','focus')) +
                     group('History', tool('undo','Undo','undo') + tool('redo','Redo','redo'))
                 )}
                 ${page('Model', group('Character', `<button class="ribbon-tool" id="tb-character">${icon('cube', 22)}<span>Character</span></button>`) + group('Insert objects',
@@ -117,7 +116,6 @@ export class Toolbar {
                 this.engine.recordUndoSnapshot(`Add ${entity.name}`);
             });
         });
-        q('#tb-uniform')?.addEventListener('change', e => { this.editor.viewport.gizmo.uniformScale = e.target.checked; });
         for (const [id, enabled] of [['undo', this.engine.undo.canUndo()], ['redo', this.engine.undo.canRedo()]]) {
             const button = q(`#tb-${id}`);
             if (button) button.disabled = !enabled;

@@ -3,7 +3,7 @@
  */
 
 import * as THREE from '../../vendor/three/three.module.min.js';
-import { TransformGizmo } from './TransformGizmo.js?v=character5';
+import { TransformGizmo } from './TransformGizmo.js?v=scale6axis1';
 import { SelectionOutline } from './SelectionOutline.js?v=character5';
 
 export class Viewport {
@@ -108,7 +108,7 @@ export class Viewport {
             this.gizmo.detach();
             return;
         }
-        this.gizmo.attach(selectedIds[selectedIds.length - 1]);
+        this.gizmo.attachSelection(selectedIds);
         for (const id of selectedIds) {
             const obj = this.engine.sceneManager.getObject3D(id);
             if (!obj) continue;

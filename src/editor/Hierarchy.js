@@ -1,5 +1,5 @@
 import { iconColorKind } from './ExplorerColors.js';
-import { ServiceExplorer } from './ServiceExplorer.js?v=ui21';
+import { ServiceExplorer } from './ServiceExplorer.js?v=ui22';
 /**
  * Hierarchy.js - Scene outliner tree panel with parent/child drag-drop, rename, hide/show, and lock.
  */

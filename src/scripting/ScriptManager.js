@@ -3,7 +3,7 @@
  */
 
 import { ScriptLoader } from './ScriptLoader.js?v=ui20';
-import { createScriptContext } from './ScriptAPI.js?v=ui20';
+import { createScriptContext } from './ScriptAPI.js?v=ui23';
 import { generateId } from '../utils/Helpers.js';
 
 export const DEFAULT_SCRIPT_TEMPLATE = `// Aurora 3D Script (ES Module)
@@ -30,8 +30,8 @@ export const CHARACTER_SCRIPT_TEMPLATE = `// Attach to an object with Dynamic ph
 // WASD / arrows or left click to move, Space to jump.
 // Hold right mouse to rotate the camera, scroll to zoom.
 export default {
-    speed: 5,
-    jumpSpeed: 7,
+    speed: null, // Leave null to use StarterPlayer defaults
+    jumpSpeed: null,
 
     onStart(api) {
         api.camera.follow();
@@ -119,9 +119,10 @@ export class ScriptManager {
             for (const scriptId of entity.scripts) {
                 const script = this.scripts.get(scriptId);
                 if (!script) continue;
+                let api = null;
                 try {
                     const hooks = await this.loader.loadModuleFromSource(script.source, script.name);
-                    const api = createScriptContext({
+                    api = createScriptContext({
                         entityId: entity.id,
                         ...contextFactoryDeps
                     });
@@ -132,11 +133,12 @@ export class ScriptManager {
                         hooks,
                         api
                     };
+                    if (hooks.onStart) hooks.onStart(api);
+                    runtimeEntry.started = true;
                     this.instances.push(runtimeEntry);
-                    if (hooks.onStart) {
-                        hooks.onStart(api);
-                    }
                 } catch (err) {
+                    // A script whose startup failed must not keep ticking or leak subscriptions.
+                    api?._dispose?.();
                     this.logger?.error(`Script load/start error (${script.name}): ${err.message}`, err);
                 }
             }
@@ -144,42 +146,46 @@ export class ScriptManager {
     }
 
     updateAll(dt) {
-        for (const entry of this.instances) {
-            if (!entry.hooks.onUpdate) continue;
+        const frameEntries = [...this.instances];
+        for (const entry of frameEntries) {
+            if (!this.instances.includes(entry) || !entry.hooks.onUpdate) continue;
             try {
                 entry.hooks.onUpdate(dt, entry.api);
             } catch (err) {
-                this.logger?.error(`Script update error (${entry.name}): ${err.message}`);
-                // Prevent log spam by disabling broken hook until restart
+                this.logger?.error(`Script update error (${entry.name}): ${err.message}`, err);
+                // Disable only this hook until the next Play session; a single bad script must not spam logs.
                 entry.hooks.onUpdate = null;
             }
         }
     }
 
     dispatchCollision(event) {
-        for (const entry of this.instances) {
+        for (const entry of [...this.instances]) {
             if (!entry.hooks.onCollision) continue;
             if (entry.entityId !== event.a && entry.entityId !== event.b) continue;
             try {
                 entry.hooks.onCollision(event, entry.api);
             } catch (err) {
-                this.logger?.error(`Script collision error (${entry.name}): ${err.message}`);
+                this.logger?.error(`Script collision error (${entry.name}): ${err.message}`, err);
+                entry.hooks.onCollision = null;
             }
         }
     }
 
     stopAll() {
-        for (const entry of this.instances) {
-            if (entry.hooks.onDestroy) {
+        const stopped = this.instances;
+        this.instances = [];
+        for (const entry of stopped) {
+            if (entry.started && entry.hooks.onDestroy) {
                 try {
                     entry.hooks.onDestroy(entry.api);
                 } catch (err) {
-                    this.logger?.warn(`Script onDestroy error (${entry.name}): ${err.message}`);
+                    this.logger?.warn(`Script onDestroy error (${entry.name}): ${err.message}`, err);
                 }
             }
+            try { entry.api._dispose?.(); }
+            catch (err) { this.logger?.warn(`Script cleanup error (${entry.name}): ${err.message}`, err); }
         }
-        for (const entry of this.instances) entry.api._dispose?.();
-        this.instances = [];
         this.loader.cleanup();
     }
 }

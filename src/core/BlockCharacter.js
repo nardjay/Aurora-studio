@@ -14,10 +14,10 @@ export const CHARACTER_SCRIPT = `export default {
         z = direction.z;
         const length = Math.hypot(x, z);
         if (length > 0) { x /= length; z /= length; }
-        const speed = api.input.getAction('sprint') ? 7 : 4;
+        const speed = api.input.getAction('sprint') ? api.starterPlayer.sprintSpeed : api.starterPlayer.walkSpeed;
         const velocity = api.getVelocity();
         const jump = api.input.isKeyPressed('Space') && Math.abs(velocity.y) < 0.12;
-        api.setVelocity(x * speed, jump ? 6 : velocity.y, z * speed);
+        api.setVelocity(x * speed, jump ? api.starterPlayer.jumpPower : velocity.y, z * speed);
         if (length > 0) api.setRotation(0, Math.atan2(x, z) * 180 / Math.PI, 0);
         this.phase += dt * (length > 0 ? 9 : 0);
         const swing = length > 0 ? Math.sin(this.phase) * 30 : 0;
