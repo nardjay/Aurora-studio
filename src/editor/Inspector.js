@@ -63,6 +63,14 @@ export class InspectorPanel {
                         <label><input id="insp-cast" type="checkbox" ${entity.castShadow ? 'checked' : ''} /> Cast Shadow</label>
                         <label><input id="insp-recv" type="checkbox" ${entity.receiveShadow ? 'checked' : ''} /> Receive Shadow</label>
                     </div>` : ''}
+                    <div class="insp-row component-add-row">
+                        <label for="insp-add-component">Components</label>
+                        <select id="insp-add-component">
+                            <option value="">+ Add Component</option>
+                            <option value="physics" ${entity.physics ? 'disabled' : ''}>Physics</option>
+                            <option value="audio" ${entity.audio ? 'disabled' : ''}>Audio Source</option>
+                        </select>
+                    </div>
                 </section>
 
                 <section class="insp-section">
@@ -75,8 +83,8 @@ export class InspectorPanel {
                 ${entity.material ? this._renderMaterialSection(entity.material, textures) : ''}
                 ${entity.light ? this._renderLightSection(entity.light) : ''}
                 ${entity.camera ? this._renderCameraSection(entity.camera) : ''}
-                ${this._renderPhysicsSection(entity.physics)}
-                ${this._renderAudioSection(entity.audio, audioAssets)}
+                ${entity.physics ? this._renderPhysicsSection(entity.physics) : ''}
+                ${entity.audio ? this._renderAudioSection(entity.audio, audioAssets) : ''}
                 ${this._renderScriptsSection(entity.scripts || [], allScripts)}
 
                 <section class="insp-section insp-actions">
@@ -245,11 +253,24 @@ export class InspectorPanel {
     _renderPhysicsSection(phy) {
         const p = phy || {};
         const col = p.collider || {};
+        const shape = col.shape || 'box';
+        const size = col.size || [1, 1, 1];
+        const offset = col.offset || [0, 0, 0];
+        const vectorRow = (label, prefix, values) => `
+            <div class="insp-row collider-vector-row" data-collider-vector="${prefix}" ${prefix === 'size' && shape !== 'box' ? 'hidden' : ''}>
+                <label>${label}</label>
+                <div class="collider-vector-inputs">
+                    <input aria-label="${label} X" title="X" placeholder="X" id="phy-${prefix}-x" type="number" step="0.1" value="${values[0] ?? 0}" />
+                    <input aria-label="${label} Y" title="Y" placeholder="Y" id="phy-${prefix}-y" type="number" step="0.1" value="${values[1] ?? 0}" />
+                    <input aria-label="${label} Z" title="Z" placeholder="Z" id="phy-${prefix}-z" type="number" step="0.1" value="${values[2] ?? 0}" />
+                </div>
+            </div>`;
         return `
             <section class="insp-section">
-                <div class="insp-heading">
+                <div class="insp-heading component-heading">
                     <span>Physics</span>
                     <label><input id="phy-enabled" type="checkbox" ${p.enabled ? 'checked' : ''} /> Enabled</label>
+                    <button class="component-remove" type="button" data-remove-component="physics" title="Remove Physics component" aria-label="Remove Physics component">${icon('close', 15)}</button>
                 </div>
                 <div class="insp-row">
                     <label>Body Type</label>
@@ -262,10 +283,18 @@ export class InspectorPanel {
                 <div class="insp-row">
                     <label>Collider</label>
                     <select id="phy-shape">
-                        <option value="box" ${col.shape === 'box' ? 'selected' : ''}>Box</option>
-                        <option value="sphere" ${col.shape === 'sphere' ? 'selected' : ''}>Sphere</option>
-                        <option value="capsule" ${col.shape === 'capsule' ? 'selected' : ''}>Capsule</option>
+                        <option value="box" ${shape === 'box' ? 'selected' : ''}>Box</option>
+                        <option value="sphere" ${shape === 'sphere' ? 'selected' : ''}>Sphere</option>
+                        <option value="capsule" ${shape === 'capsule' ? 'selected' : ''}>Capsule</option>
                     </select>
+                </div>
+                ${vectorRow('Collider Size', 'size', size)}
+                ${vectorRow('Collider Offset', 'offset', offset)}
+                <div class="insp-row collider-shape-field" data-shape-field="radius" ${shape === 'box' ? 'hidden' : ''}>
+                    <label>Radius</label><input id="phy-radius" type="number" min="0.01" step="0.05" value="${col.radius ?? 0.5}" />
+                </div>
+                <div class="insp-row collider-shape-field" data-shape-field="height" ${shape !== 'capsule' ? 'hidden' : ''}>
+                    <label>Height</label><input id="phy-height" type="number" min="0.01" step="0.1" value="${col.height ?? 1.5}" />
                 </div>
                 <div class="insp-row"><label>Mass</label><input id="phy-mass" type="number" min="0.1" step="0.1" value="${p.mass ?? 1.0}" /></div>
                 <div class="insp-row"><label>Friction</label><input id="phy-friction" type="number" min="0" max="1" step="0.05" value="${p.friction ?? 0.5}" /></div>
@@ -282,9 +311,10 @@ export class InspectorPanel {
         const a = audio || {};
         return `
             <section class="insp-section">
-                <div class="insp-heading">
+                <div class="insp-heading component-heading">
                     <span>Audio Source</span>
                     <label><input id="aud-enabled" type="checkbox" ${a.enabled ? 'checked' : ''} /> Enabled</label>
+                    <button class="component-remove" type="button" data-remove-component="audio" title="Remove Audio Source component" aria-label="Remove Audio Source component">${icon('close', 15)}</button>
                 </div>
                 <div class="insp-row">
                     <label>Clip</label>
@@ -398,6 +428,30 @@ export class InspectorPanel {
         });
         q('#insp-cast')?.addEventListener('change', (e) => sm.updateEntity(id, { castShadow: e.target.checked }));
         q('#insp-recv')?.addEventListener('change', (e) => sm.updateEntity(id, { receiveShadow: e.target.checked }));
+        q('#insp-add-component')?.addEventListener('change', (e) => {
+            const component = e.target.value;
+            if (component === 'physics') {
+                const shape = entity.type === 'sphere' ? 'sphere' : entity.type === 'capsule' ? 'capsule' : 'box';
+                sm.updateEntity(id, { physics: {
+                    enabled: true, type: 'dynamic', mass: 1, useGravity: true, friction: 0.5, restitution: 0.35,
+                    collider: { shape, isTrigger: false, offset: [0, 0, 0], size: [1, 1, 1], radius: 0.5, height: 1.5 }
+                } });
+                this.engine.recordUndoSnapshot('Add Physics Component');
+                this.render();
+            } else if (component === 'audio') {
+                sm.updateEntity(id, { audio: { enabled: false, assetId: null, volume: 0.8, loop: false, spatial: false, playOnStart: false } });
+                this.engine.recordUndoSnapshot('Add Audio Source Component');
+                this.render();
+            }
+        });
+        this.container.querySelectorAll('[data-remove-component]').forEach(button => {
+            button.addEventListener('click', () => {
+                const component = button.dataset.removeComponent;
+                sm.updateEntity(id, { [component]: null });
+                this.engine.recordUndoSnapshot(`Remove ${component === 'physics' ? 'Physics' : 'Audio Source'} Component`);
+                this.render();
+            });
+        });
 
         const bindVec3 = (prefix, field) => {
             ['x', 'y', 'z'].forEach((axis, idx) => {
@@ -473,22 +527,47 @@ export class InspectorPanel {
         q('#cam-far')?.addEventListener('input', (e) => sm.updateEntity(id, { camera: { far: parseFloat(e.target.value) } }));
 
         // Physics
-        const updatePhy = () => sm.updateEntity(id, {
-            physics: {
-                enabled: q('#phy-enabled').checked,
-                type: q('#phy-type').value,
-                mass: parseFloat(q('#phy-mass').value) || 1,
-                friction: parseFloat(q('#phy-friction').value) || 0.5,
-                restitution: parseFloat(q('#phy-rest').value) || 0.35,
-                useGravity: q('#phy-gravity').checked,
-                collider: {
-                    shape: q('#phy-shape').value,
-                    isTrigger: q('#phy-trigger').checked
+        const readNumber = (selector, fallback) => {
+            const value = Number(q(selector)?.value);
+            return Number.isFinite(value) ? value : fallback;
+        };
+        const readVector = (prefix, fallback) => ['x', 'y', 'z'].map((axis, index) =>
+            readNumber(`#phy-${prefix}-${axis}`, fallback[index]));
+        const updatePhy = () => {
+            const previous = sm.getEntity(id)?.physics;
+            if (!previous) return;
+            const shape = q('#phy-shape').value;
+            sm.updateEntity(id, {
+                physics: {
+                    enabled: q('#phy-enabled').checked,
+                    type: q('#phy-type').value,
+                    mass: Math.max(0.1, readNumber('#phy-mass', previous.mass ?? 1)),
+                    friction: Math.max(0, Math.min(1, readNumber('#phy-friction', previous.friction ?? 0.5))),
+                    restitution: Math.max(0, Math.min(1, readNumber('#phy-rest', previous.restitution ?? 0.35))),
+                    useGravity: q('#phy-gravity').checked,
+                    collider: {
+                        shape,
+                        isTrigger: q('#phy-trigger').checked,
+                        size: readVector('size', previous.collider?.size || [1, 1, 1]).map(value => Math.max(0.001, value)),
+                        offset: readVector('offset', previous.collider?.offset || [0, 0, 0]),
+                        radius: Math.max(0.001, readNumber('#phy-radius', previous.collider?.radius ?? 0.5)),
+                        height: Math.max(0.001, readNumber('#phy-height', previous.collider?.height ?? 1.5))
+                    }
                 }
-            }
+            });
+        };
+        ['#phy-enabled','#phy-type','#phy-shape','#phy-mass','#phy-friction','#phy-rest','#phy-gravity','#phy-trigger',
+            '#phy-size-x','#phy-size-y','#phy-size-z','#phy-offset-x','#phy-offset-y','#phy-offset-z','#phy-radius','#phy-height'].forEach((selector) => {
+            q(selector)?.addEventListener('change', updatePhy);
         });
-        ['#phy-enabled','#phy-type','#phy-shape','#phy-mass','#phy-friction','#phy-rest','#phy-gravity','#phy-trigger'].forEach((s) => {
-            q(s)?.addEventListener('change', updatePhy);
+        q('#phy-shape')?.addEventListener('change', () => {
+            const shape = q('#phy-shape').value;
+            const size = q('[data-collider-vector="size"]');
+            const radius = q('[data-shape-field="radius"]');
+            const height = q('[data-shape-field="height"]');
+            if (size) size.hidden = shape !== 'box';
+            if (radius) radius.hidden = shape === 'box';
+            if (height) height.hidden = shape !== 'capsule';
         });
 
         // Audio

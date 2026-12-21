@@ -9,7 +9,7 @@ import { icon } from './Icons.js';
 
 import { Viewport } from './Viewport.js?v=worldoutline1';
 import { HierarchyPanel } from './Hierarchy.js?v=children-menu1';
-import { InspectorPanel } from './Inspector.js?v=ui23';
+import { InspectorPanel } from './Inspector.js?v=properties1';
 import { AssetBrowser } from './AssetBrowser.js?v=studio3';
 import { Toolbox } from './Toolbox.js?v=toolbox27';
 import { Toolbar } from './Toolbar.js?v=toolbox27';
@@ -24,7 +24,7 @@ export class Editor {
         this.selectedIds = [];
         this.selectedService = null;
         this.explorerClipboard = new ExplorerClipboard(engine.sceneManager, engine.scriptManager);
-        this.activeBottomTab = 'assets';
+        this.activeBottomTab = 'console';
         this.activeScriptId = null;
         this.dirtyScripts = new Set();
         this.scriptExpanded = false;
@@ -463,8 +463,8 @@ export class Editor {
             leftHandle.addEventListener('pointerdown', (e) => {
                 e.preventDefault();
                 const onMove = (ev) => {
-                    const w = Math.min(420, Math.max(180, ev.clientX));
-                    this.dom.hierarchyContainer.style.width = `${w}px`;
+                    const w = Math.min(460, Math.max(220, ev.clientX));
+                    this.dom.inspectorContainer.style.width = `${w}px`;
                     this.engine.resize();
                 };
                 const onUp = () => {
@@ -480,8 +480,8 @@ export class Editor {
             rightHandle.addEventListener('pointerdown', (e) => {
                 e.preventDefault();
                 const onMove = (ev) => {
-                    const w = Math.min(460, Math.max(220, window.innerWidth - ev.clientX));
-                    this.dom.inspectorContainer.style.width = `${w}px`;
+                    const w = Math.min(420, Math.max(180, window.innerWidth - ev.clientX));
+                    this.dom.hierarchyContainer.style.width = `${w}px`;
                     this.engine.resize();
                 };
                 const onUp = () => {

@@ -8,7 +8,7 @@ import * as THREE from '../../vendor/three/three.module.min.js';
 import { EventSystem } from './EventSystem.js';
 import { ResourceManager } from './ResourceManager.js';
 import { UndoManager } from './UndoManager.js';
-import { SceneManager } from './SceneManager.js?v=scale-no-move2';
+import { SceneManager } from './SceneManager.js?v=properties1';
 import { ProjectManager } from './ProjectManager.js?v=scale-child-fix1';
 import { Renderer } from '../rendering/Renderer.js';
 import { EditorCamera } from '../rendering/Camera.js?v=nav26';

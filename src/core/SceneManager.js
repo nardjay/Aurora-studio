@@ -123,30 +123,8 @@ export class SceneManager {
                 near: Number(options.camera?.near ?? 0.1),
                 far: Number(options.camera?.far ?? 1000)
             } : null,
-            physics: options.physics ? deepClone(options.physics) : {
-                enabled: false,
-                type: 'dynamic',
-                mass: 1.0,
-                useGravity: true,
-                friction: 0.5,
-                restitution: 0.35,
-                collider: {
-                    shape: type === 'sphere' ? 'sphere' : type === 'capsule' ? 'capsule' : 'box',
-                    isTrigger: false,
-                    offset: [0, 0, 0],
-                    size: [1, 1, 1],
-                    radius: 0.5,
-                    height: 1.5
-                }
-            },
-            audio: options.audio ? deepClone(options.audio) : {
-                enabled: false,
-                assetId: null,
-                volume: 0.8,
-                loop: false,
-                spatial: false,
-                playOnStart: false
-            },
+            physics: options.physics ? deepClone(options.physics) : null,
+            audio: options.audio ? deepClone(options.audio) : null,
             scripts: Array.isArray(options.scripts) ? [...options.scripts] : [],
             modelAssetId: options.modelAssetId || null,
             modelFormat: options.modelFormat || null
@@ -451,9 +429,9 @@ export class SceneManager {
             obj.far = Number(entity.camera.far);
             obj.updateProjectionMatrix();
         }
-        if (patch.physics) {
-            entity.physics = {
-                ...entity.physics,
+        if (Object.prototype.hasOwnProperty.call(patch, 'physics')) {
+            entity.physics = patch.physics === null ? null : {
+                ...(entity.physics || {}),
                 ...patch.physics,
                 collider: {
                     ...(entity.physics?.collider || {}),
@@ -461,8 +439,8 @@ export class SceneManager {
                 }
             };
         }
-        if (patch.audio) {
-            entity.audio = { ...(entity.audio || {}), ...patch.audio };
+        if (Object.prototype.hasOwnProperty.call(patch, 'audio')) {
+            entity.audio = patch.audio === null ? null : { ...(entity.audio || {}), ...patch.audio };
         }
         if (patch.scripts) {
             entity.scripts = [...patch.scripts];

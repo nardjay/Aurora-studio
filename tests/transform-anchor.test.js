@@ -23,6 +23,13 @@ assert.equal(object.position.y + object.scale.y * -1, -1, 'the bottom remains fi
 
 manager.updateEntity(entity.id, { scale: [2, 1, 1] });
 assert.equal(object.position.y, 0, 'changing X scale does not move the anchored bottom');
+entity.physics = { enabled: false, collider: { shape: 'box', size: [1, 1, 1] } };
+entity.audio = { enabled: false, assetId: null };
+manager.updateEntity(entity.id, { physics: null, audio: null });
+assert.equal(entity.physics, null, 'Inspector can remove the optional Physics component');
+assert.equal(entity.audio, null, 'Inspector can remove the optional Audio component');
+manager.updateEntity(entity.id, { physics: { enabled: true, collider: { shape: 'sphere', size: [1, 1, 1] } } });
+assert.deepEqual(entity.physics.collider, { shape: 'sphere', size: [1, 1, 1] }, 'adding Physics merges defaults and preserves collider values');
 
 for (const axis of ['x', 'y', 'z']) {
     for (const side of [1, -1]) {

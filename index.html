@@ -8,8 +8,8 @@
     <link rel="stylesheet" href="./styles/main.css" />
     <link rel="stylesheet" href="./styles/editor.css" />
     <link rel="stylesheet" href="./styles/viewport.css?v=clean27" />
-    <link rel="stylesheet" href="./styles/panels.css?v=ui22" />
-    <link rel="stylesheet" href="./styles/studio.css?v=ui21" />
+    <link rel="stylesheet" href="./styles/panels.css?v=studio-layout1" />
+    <link rel="stylesheet" href="./styles/studio.css?v=inspector-components1" />
     <link rel="stylesheet" href="./styles/toolbox.css?v=toolbox27" />
     <link rel="stylesheet" href="./styles/modeltools.css" />
 </head>
@@ -18,8 +18,8 @@
         <header id="toolbar" class="toolbar"></header>
 
         <div class="workspace-row">
-            <aside id="hierarchy-panel" class="side-panel"></aside>
-            <div id="resizer-left" class="resizer-v"></div>
+            <aside id="inspector-panel" class="side-panel"></aside>
+            <div id="resizer-left" class="resizer-v" aria-label="Resize Properties panel"></div>
 
             <main class="center-column">
                 <nav id="document-tabs" class="document-tabs" aria-label="Open documents"></nav>
@@ -29,18 +29,18 @@
                 <div id="resizer-bottom" class="resizer-h"></div>
                 <section id="bottom-drawer" class="bottom-drawer">
                     <div id="bottom-tabs" class="drawer-tabs">
-                        <button class="drawer-tab active" data-tab="assets">Assets</button>
+                        <button class="drawer-tab" data-tab="assets">Assets</button>
                         <button class="drawer-tab" data-tab="toolbox">Toolbox</button>
                         <button class="drawer-tab" data-tab="scripts">Scripts</button>
                         <button class="drawer-tab" data-tab="animation">Animation</button>
-                        <button class="drawer-tab" data-tab="console">Console</button>
+                        <button class="drawer-tab active" data-tab="console">Output</button>
                     </div>
                     <div id="bottom-body" class="drawer-body"></div>
                 </section>
             </main>
 
-            <div id="resizer-right" class="resizer-v"></div>
-            <aside id="inspector-panel" class="side-panel"></aside>
+            <div id="resizer-right" class="resizer-v" aria-label="Resize Explorer panel"></div>
+            <aside id="hierarchy-panel" class="side-panel"></aside>
         </div>
 
         <footer class="status-bar">
@@ -50,6 +50,6 @@
     </div>
 
     <div id="toast-container" class="toast-container"></div>
-    <script type="module" src="./src/main.js?v=broadcast1"></script>
+    <script type="module" src="./src/main.js?v=studio-layout1"></script>
 </body>
 </html>
