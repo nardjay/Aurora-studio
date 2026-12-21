@@ -50,7 +50,7 @@ try {
     assert.ok(decode(files.get('runtime.js')).includes('setVisible:'));
     assert.ok(decode(files.get('runtime.js')).includes('getScale:'));
     assert.ok(decode(files.get('runtime.js')).includes('starterPlayer: Object.freeze'));
-    assert.ok(decode(files.get('runtime.js')).includes('function setScaleAnchored'));
+    assert.ok(decode(files.get('runtime.js')).includes('function setScaleWithoutMoving'));
     assert.ok(decode(files.get('runtime/PlayCameraController.js')).includes('../vendor/three.module.min.js'));
     assert.equal(JSON.parse(decode(files.get('game-data.json'))).scene.id, 's2');
     const exportedHtml = decode(files.get('index.html'));

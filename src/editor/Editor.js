@@ -8,7 +8,7 @@ import { icon } from './Icons.js';
  */
 
 import { Viewport } from './Viewport.js?v=nav28';
-import { HierarchyPanel } from './Hierarchy.js?v=ui22';
+import { HierarchyPanel } from './Hierarchy.js?v=children-menu1';
 import { InspectorPanel } from './Inspector.js?v=ui23';
 import { AssetBrowser } from './AssetBrowser.js?v=studio3';
 import { Toolbox } from './Toolbox.js?v=toolbox26';

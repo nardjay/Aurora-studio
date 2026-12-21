@@ -3,7 +3,7 @@
  */
 
 import * as THREE from '../../vendor/three/three.module.min.js';
-import { TransformGizmo } from './TransformGizmo.js?v=scale6axis1';
+import { TransformGizmo } from './TransformGizmo.js?v=scale-no-move2';
 import { SelectionOutline } from './SelectionOutline.js?v=character5';
 
 export class Viewport {

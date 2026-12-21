@@ -7,6 +7,21 @@ import { ServiceExplorer } from './ServiceExplorer.js?v=ui22';
 import { escapeHtml } from '../utils/Helpers.js';
 import { icon } from './Icons.js';
 
+export function getInsertMenuItems(isChild = false) {
+    return [
+        ['cube','Part','cube'], ['sphere','Sphere','sphere'], ['cylinder','Cylinder','cylinder'],
+        ['plane','Plane','plane'], ['cone','Cone','cone'], ['torus','Torus','torus'],
+        ['capsule','Capsule','capsule'], ['empty','Empty','cube'], ['group','Group','modelGroup'],
+        ['modelGroup','Model','modelGroup'], ['folder','Folder','group'],
+        ...(isChild ? [
+            ['directionalLight','Directional Light','light'],
+            ['pointLight','Point Light','light'],
+            ['spotLight','Spot Light','light']
+        ] : []),
+        ['camera','Camera','camera'], ['script','Script','code']
+    ];
+}
+
 const TYPE_ICONS = {
     empty: 'cube', group: 'modelGroup', modelGroup: 'modelGroup', folder: 'group', cube: 'cube', box: 'cube', sphere: 'sphere',
     cylinder: 'cylinder', plane: 'plane', cone: 'cone', torus: 'torus',
@@ -345,13 +360,7 @@ export class HierarchyPanel {
         backdrop.className = 'explorer-menu-backdrop';
         const menu = document.createElement('div');
         menu.className = 'explorer-menu insert-menu';
-        const items = [
-            ['cube','Part','cube'], ['sphere','Sphere','sphere'], ['cylinder','Cylinder','cylinder'],
-            ['plane','Plane','plane'], ['cone','Cone','cone'], ['torus','Torus','torus'],
-            ['capsule','Capsule','capsule'], ['modelGroup','Model','modelGroup'],
-            ['folder','Folder','group'], ...(parentId ? [['directionalLight','Light','light']] : []),
-            ['camera','Camera','camera'], ['script','Script','code']
-        ];
+        const items = getInsertMenuItems(Boolean(parentId));
         menu.innerHTML = `<div class="insert-heading">Insert object</div>
             <input class="insert-search" type="search" placeholder="Search objects" aria-label="Search insert objects">
             <div class="insert-results">${items.map(([type, label, glyph]) => `<button data-type="${type}">${icon(glyph, 16)}<span>${label}</span></button>`).join('')}</div>`;

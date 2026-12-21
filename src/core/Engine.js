@@ -8,8 +8,8 @@ import * as THREE from '../../vendor/three/three.module.min.js';
 import { EventSystem } from './EventSystem.js';
 import { ResourceManager } from './ResourceManager.js';
 import { UndoManager } from './UndoManager.js';
-import { SceneManager } from './SceneManager.js?v=scale6axis1';
-import { ProjectManager } from './ProjectManager.js?v=scene26';
+import { SceneManager } from './SceneManager.js?v=scale-no-move2';
+import { ProjectManager } from './ProjectManager.js?v=scale-child-fix1';
 import { Renderer } from '../rendering/Renderer.js';
 import { EditorCamera } from '../rendering/Camera.js?v=nav26';
 import { LightingSystem } from '../rendering/Lighting.js?v=lighting10';
@@ -20,7 +20,7 @@ import { AudioManager } from '../audio/AudioManager.js';
 import { InputManager } from '../runtime/InputManager.js';
 import { GameRuntime } from '../runtime/GameRuntime.js?v=controls18';
 import { ProjectStorage } from '../storage/ProjectStorage.js';
-import { ExportManager } from '../storage/ExportManager.js?v=scale6axis1';
+import { ExportManager } from '../storage/ExportManager.js?v=scale-no-move2';
 import { logger } from '../utils/Logger.js';
 
 export class Engine {
