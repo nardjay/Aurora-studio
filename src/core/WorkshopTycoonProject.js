@@ -148,19 +148,20 @@ export function buildWorkshopTycoonProject() {
         material: { color, roughness: 0.58, metalness: 0.12, ...(options.emissive ? { emissive: options.emissive, emissiveIntensity: options.emissiveIntensity ?? 0.5 } : {}) },
         castShadow: true, receiveShadow: true, ...options
     });
-    const staticCollider = size => ({
+    const staticCollider = () => ({
         enabled: true, type: 'static', useGravity: false,
-        collider: { shape: 'box', isTrigger: false, offset: [0, 0, 0], size }
+        // Primitive mesh scale supplies the collider's world dimensions.
+        collider: { shape: 'box', isTrigger: false, offset: [0, 0, 0], size: [1, 1, 1] }
     });
 
     // A bright, compact factory lot with four visible conveyor lanes.
-    block('Factory plot', [0, -0.32, 0], [18, 0.55, 14], '#274b45', { physics: staticCollider([18, 0.55, 14]) });
+    block('Factory plot', [0, -0.32, 0], [18, 0.55, 14], '#274b45', { physics: staticCollider() });
     block('Front trim', [0, -0.05, 7.1], [18, 0.12, 0.18], '#54d6b1', { emissive: '#12674f', emissiveIntensity: 0.55 });
     block('Back trim', [0, -0.05, -7.1], [18, 0.12, 0.18], '#54d6b1', { emissive: '#12674f', emissiveIntensity: 0.55 });
     for (let lane = 0; lane < 4; lane++) {
         const z = (lane - 1.5) * 1.55;
         block('Conveyor lane ' + (lane + 1), [0, 0.03, z], [12.8, 0.18, 1.36], lane === 0 ? '#29384e' : '#35445b', {
-            physics: staticCollider([12.8, 0.18, 1.36])
+            physics: staticCollider()
         });
         for (let x = -5.5; x <= 5.5; x += 1.1) {
             block('Conveyor roller', [x, 0.14, z], [0.08, 0.04, 1.28], '#60a5b8');

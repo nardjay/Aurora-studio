@@ -23,7 +23,9 @@ assert.deepEqual(character.scale, [0.4, 0.4, 0.4], 'the player character is scal
 assert.ok(characterScript?.source.includes('api.character.getMoveDirection'), 'the character supports camera-relative movement');
 assert.ok(script.source.includes('api.physics.setCollisionEnabled'), 'the in-game collision toggle controls the player collider');
 assert.ok(ui.some(element => element.id === 'collisionToggle' && element.type === 'Button'), 'the game exposes a collision on/off button');
-assert.ok(scene.entities.find(entity => entity.name === 'Factory plot')?.physics?.enabled, 'the factory floor has a static collider');
+const plot = scene.entities.find(entity => entity.name === 'Factory plot');
+assert.ok(plot?.physics?.enabled, 'the factory floor has a static collider');
+assert.deepEqual(plot.physics.collider.size, [1, 1, 1], 'primitive mesh scale determines floor collider dimensions without double-scaling');
 assert.equal(project.animations.clips[0]?.name, 'Factory Worker Idle', 'an idle animation preset is included');
 assert.ok(project.animations.clips[0].tracks.some(track => track.entityId === scene.entities.find(entity => entity.name === 'Head')?.id),
     'the idle preset animates the character head');
