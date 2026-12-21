@@ -21,6 +21,7 @@ const paths = {
   cube: '<path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/>',
   sphere: '<circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/>',
   plane: '<path d="m2 14 13-8 7 5-13 8z"/>',
+  water: '<path d="M3 8c2 0 2-2 4-2s2 2 4 2 2-2 4-2 2 2 4 2M3 14c2 0 2-2 4-2s2 2 4 2 2-2 4-2 2 2 4 2M3 20c2 0 2-2 4-2s2 2 4 2 2-2 4-2 2 2 4 2"/>',
   light: '<path d="M9 18h6m-5 3h4M8 14a7 7 0 1 1 8 0l-1 2H9z"/>',
   camera: '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3z"/>',
   group: '<path d="M3 6h7l2 3h9v10H3z"/>',

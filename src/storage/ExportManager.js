@@ -335,7 +335,7 @@ export class ExportManager {
         }
 
         // Include the same camera and UI layout used in Studio.
-        const [playCameraSource, uiLayoutSource] = await Promise.all([
+        const [playCameraSource, uiLayoutSource, waterMaterialSource] = await Promise.all([
             loadFile('./src/runtime/PlayCameraController.js').then(r => {
                 if (!r.ok) throw new Error('Could not include the play camera');
                 return r.text();
@@ -343,9 +343,14 @@ export class ExportManager {
             loadFile('./src/editor/UILayout.js').then(r => {
                 if (!r.ok) throw new Error('Could not include the UI layout');
                 return r.text();
+            }),
+            loadFile('./src/rendering/Water.js').then(r => {
+                if (!r.ok) throw new Error('Could not include the water material');
+                return r.text();
             })
         ]);
         entries.push({ path: 'runtime/PlayCameraController.js', data: playCameraSource.replace('../../vendor/three/three.module.min.js', '../vendor/three.module.min.js') });
+        entries.push({ path: 'runtime/Water.js', data: waterMaterialSource.replace('../../vendor/three/three.module.min.js', '../vendor/three.module.min.js') });
         entries.push({ path: 'ui-layout.js', data: uiLayoutSource });
 
         for (const name of ['RigidBody.js', 'Collider.js', 'PhysicsWorld.js']) {
@@ -361,6 +366,7 @@ export class ExportManager {
         return `import * as THREE from './vendor/three.module.min.js';
 import { PhysicsWorld } from './physics/PhysicsWorld.js';
 import { PlayCameraController } from './runtime/PlayCameraController.js';
+import { createWaterData, createWaterMaterial, advanceWaterMaterial } from './runtime/Water.js';
 import { uiLayout } from './ui-layout.js';
 import { GLTFLoader } from './vendor/addons/loaders/GLTFLoader.js';
 import { OBJLoader } from './vendor/addons/loaders/OBJLoader.js';
@@ -372,8 +378,15 @@ async function boot() {
     const data = await resp.json();
 
     const root = document.getElementById('game-root');
+    const qualityPresets = {
+        performance: { pixelRatioCap: 1, shadowMapSize: 512 },
+        balanced: { pixelRatioCap: 1.25, shadowMapSize: 1024 },
+        high: { pixelRatioCap: 2, shadowMapSize: 2048 },
+        ultra: { pixelRatioCap: 2.5, shadowMapSize: 4096 }
+    };
+    const qualitySettings = qualityPresets[data.scene?.settings?.graphicsQuality] || qualityPresets.high;
     const renderer = new THREE.WebGLRenderer({ antialias: true });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, qualitySettings.pixelRatioCap));
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -401,19 +414,20 @@ async function boot() {
     for (const ent of entities) {
         entityMap.set(ent.id, ent);
         let obj = new THREE.Group();
-        if (['cube','box','sphere','cylinder','plane','cone','torus','capsule'].includes(ent.type)) {
+        if (['cube','box','sphere','cylinder','plane','cone','torus','capsule','water'].includes(ent.type)) {
             let geom;
             switch (ent.type) {
                 case 'sphere': geom = new THREE.SphereGeometry(0.5, 24, 18); break;
                 case 'capsule': geom = new THREE.CapsuleGeometry(0.35, 0.8, 8, 16); break;
                 case 'cylinder': geom = new THREE.CylinderGeometry(0.5, 0.5, 1, 24); break;
                 case 'plane': geom = new THREE.PlaneGeometry(1, 1); break;
+                case 'water': geom = new THREE.PlaneGeometry(1, 1, 64, 64); break;
                 case 'cone': geom = new THREE.ConeGeometry(0.5, 1, 24); break;
                 case 'torus': geom = new THREE.TorusGeometry(0.5, 0.18, 16, 36); break;
                 default: geom = new THREE.BoxGeometry(1, 1, 1);
             }
             const m = ent.material || {};
-            const mat = new THREE.MeshStandardMaterial({
+            const mat = ent.type === 'water' ? createWaterMaterial(ent.water) : new THREE.MeshStandardMaterial({
                 color: m.color || '#6e8efb',
                 metalness: m.metalness ?? 0.15,
                 roughness: m.roughness ?? 0.5,
@@ -454,6 +468,7 @@ async function boot() {
         } else if (ent.type === 'directionalLight') {
             obj = new THREE.DirectionalLight(ent.light?.color || '#ffffff', ent.light?.intensity ?? 1.4);
             obj.castShadow = ent.light?.castShadow !== false;
+            obj.shadow.mapSize.set(qualitySettings.shadowMapSize, qualitySettings.shadowMapSize);
         } else if (ent.type === 'pointLight') {
             obj = new THREE.PointLight(ent.light?.color || '#ffffff', ent.light?.intensity ?? 1.5, ent.light?.distance ?? 20);
         } else if (ent.type === 'spotLight') {
@@ -486,6 +501,9 @@ async function boot() {
             }, obj);
         }
     }
+    physics.setWaterSurfaces(entities.filter(ent => ent.type === 'water').map(ent => ({
+        id: ent.id, object3D: objMap.get(ent.id), water: ent.water || createWaterData()
+    })));
 
     function shiftByWorldDelta(object, delta) {
         if (!object.parent) object.position.add(delta);
@@ -594,26 +612,31 @@ async function boot() {
             case 'capsule': geometry = new THREE.CapsuleGeometry(0.35, 0.8, 8, 16); break;
             case 'cylinder': geometry = new THREE.CylinderGeometry(0.5, 0.5, 1, 24); break;
             case 'plane': geometry = new THREE.PlaneGeometry(1, 1); break;
+            case 'water': geometry = new THREE.PlaneGeometry(1, 1, 64, 64); break;
             case 'cone': geometry = new THREE.ConeGeometry(0.5, 1, 24); break;
             case 'torus': geometry = new THREE.TorusGeometry(0.5, 0.18, 16, 36); break;
             case 'cube': case 'box': geometry = new THREE.BoxGeometry(1, 1, 1); break;
             default: return null;
         }
         const m = options.material || {};
-        const obj = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
+        const water = type === 'water' ? createWaterData(options.water) : null;
+        const material = type === 'water' ? createWaterMaterial(water) : new THREE.MeshStandardMaterial({
             color: m.color || '#6e8efb', roughness: m.roughness ?? 0.5, metalness: m.metalness ?? 0.15,
             emissive: m.emissive || '#000000', emissiveIntensity: m.emissiveIntensity ?? 0
-        }));
+        });
+        const obj = new THREE.Mesh(geometry, material);
         obj.name = options.name || type;
         obj.userData.entityId = id;
-        obj.position.fromArray(options.position || [0, 0, 0]);
-        obj.scale.fromArray(options.scale || [1, 1, 1]);
-        if (options.rotation) obj.rotation.set(...options.rotation.map(v => v * DEG2RAD));
-        obj.castShadow = options.castShadow !== false;
+        obj.position.fromArray(options.position || [0, type === 'water' ? 0.25 : 0, 0]);
+        obj.scale.fromArray(options.scale || (type === 'water' ? [12, 12, 1] : [1, 1, 1]));
+        const rotation = options.rotation || (type === 'water' ? [-90, 0, 0] : null);
+        if (rotation) obj.rotation.set(...rotation.map(v => v * DEG2RAD));
+        obj.castShadow = options.castShadow !== false && type !== 'water';
         obj.receiveShadow = options.receiveShadow !== false;
         scene.add(obj);
         objMap.set(id, obj);
-        entityMap.set(id, { ...options, id, type, name: obj.name });
+        entityMap.set(id, { ...options, ...(water ? { water } : {}), id, type, name: obj.name });
+        if (water) physics.addWaterSurface({ id, object3D: obj, water });
         return { id, name: obj.name };
     }
     function destroyObject(id) {
@@ -623,6 +646,7 @@ async function boot() {
         obj.geometry?.dispose();
         if (obj.material && !Array.isArray(obj.material)) obj.material.dispose();
         physics.removeBody(id);
+        physics.removeWaterSurface(id);
         objMap.delete(id);
         entityMap.delete(id);
         return true;
@@ -703,6 +727,12 @@ async function boot() {
                     getRotation: (id=ent.id) => { const o = objMap.get(id); return o ? {x:o.rotation.x/DEG2RAD,y:o.rotation.y/DEG2RAD,z:o.rotation.z/DEG2RAD} : {x:0,y:0,z:0}; },
                     setScale: (x,y,z,id=ent.id) => setScaleAnchored(id, x, y, z),
                     getContacts: (id=ent.id) => physics.getContacts(id),
+                    isInWater: (id=ent.id) => physics.isInWater(id),
+                    getWaterContacts: (id=ent.id) => physics.getWaterContacts(id),
+                    physics: {
+                        isInWater: (id=ent.id) => physics.isInWater(id),
+                        getWaterContacts: (id=ent.id) => physics.getWaterContacts(id)
+                    },
                     applyForce: (x,y,z,id=ent.id) => physics.getBody(id)?.body.applyForce(x,y,z),
                     getPosition: (id = ent.id) => { const o = objMap.get(id); return o ? { x: o.position.x, y: o.position.y, z: o.position.z } : { x:0,y:0,z:0 }; },
                     setPosition: (x,y,z, id = ent.id) => {
@@ -752,6 +782,9 @@ async function boot() {
                 try { s.inst.onUpdate(dt, s.api); }
                 catch (err) { s.failed = true; console.error('Game script update failed', err); }
             }
+        }
+        for (const [id, entity] of entityMap) {
+            if (entity.type === 'water') advanceWaterMaterial(objMap.get(id)?.material, dt);
         }
         physics.step(dt);
         playCamera.update(objMap.get(followTarget) || null);

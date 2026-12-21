@@ -3,9 +3,10 @@ import * as THREE from '../../vendor/three/three.module.min.js';
 const primitiveTypes = new Set(['cube', 'box', 'sphere', 'cylinder', 'plane', 'cone', 'torus', 'capsule']);
 
 export class RuntimeBatcher {
-    constructor(scene, sceneManager, events) {
+    constructor(scene, sceneManager, events, animationManager = null) {
         this.scene = scene;
         this.manager = sceneManager;
+        this.animationManager = animationManager;
         this.enabled = true;
         this.batches = [];
         this.dirty = true;
@@ -43,14 +44,20 @@ export class RuntimeBatcher {
         this.clear();
         const groups = new Map();
         this.scene.updateMatrixWorld(true);
+        const animatedIds = new Set((this.animationManager?.clips || [])
+            .flatMap(clip => (clip.tracks || []).map(track => track.entityId)));
         for (const entity of this.manager.entities.values()) {
             const obj = this.manager.getObject3D(entity.id);
             const mat = obj?.material;
-            if (!primitiveTypes.has(entity.type) || !obj?.isMesh || !mat || Array.isArray(mat) ||
-                mat.transparent || mat.map || mat.normalMap || mat.emissiveMap || obj.morphTargetInfluences) continue;
+            // Only batch standalone, script-free static primitives. Script, physics, animation,
+            // model-parented, transparent, and texture-mapped objects retain normal draw paths.
+            if (!primitiveTypes.has(entity.type) || entity.parentId || entity.scripts?.length ||
+                entity.physics?.enabled || animatedIds.has(entity.id) || !obj?.isMesh || !mat || Array.isArray(mat) ||
+                mat.transparent || mat.map || mat.normalMap || mat.roughnessMap || mat.metalnessMap ||
+                mat.emissiveMap || obj.morphTargetInfluences) continue;
             const world = obj.matrixWorld.elements;
             const cell = [Math.floor(world[12] / 32), Math.floor(world[14] / 32)].join(',');
-            const key = [obj.geometry.uuid, JSON.stringify(entity.material), obj.castShadow, obj.receiveShadow, mat.side, cell].join('|');
+            const key = [obj.geometry.uuid, mat.uuid, obj.castShadow, obj.receiveShadow, mat.side, cell].join('|');
             if (!groups.has(key)) groups.set(key, []);
             groups.get(key).push({ id: entity.id, object: obj, mask: obj.layers.mask, visible: null });
         }

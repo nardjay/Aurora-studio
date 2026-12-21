@@ -42,10 +42,13 @@ try {
     await assert.rejects(exporter.buildStandaloneGameZip(networkScript, {
         ...scene2, entities: [{ ...scene2.entities[0], scripts: ['net'] }]
     }, assets), /fetch\(\).*not allowed/);
-    const game = await exporter.buildStandaloneGameZip({ ...project, name: '<script>alert(1)</script>' }, scene2, assets);
+    const waterEntity = { id: 'pond', type: 'water', name: 'Pond', parentId: null, position: [0, 0.25, 0], rotation: [-90, 0, 0], scale: [12, 12, 1], water: { color: '#2589a8', density: 1, buoyancy: 1.35, drag: 1.6 } };
+    const game = await exporter.buildStandaloneGameZip({ ...project, name: '<script>alert(1)</script>' }, {
+        ...scene2, entities: [...scene2.entities, waterEntity]
+    }, assets);
     const files = await readZip(game);
     for (const path of ['index.html','runtime.js','game-data.json','vendor/three.module.min.js',
-        'runtime/PlayCameraController.js','ui-layout.js','physics/PhysicsWorld.js','serve.py']) assert.ok(files.has(path), path);
+        'runtime/PlayCameraController.js','runtime/Water.js','ui-layout.js','physics/PhysicsWorld.js','serve.py']) assert.ok(files.has(path), path);
     const decode = bytes => new TextDecoder().decode(bytes);
     const check = spawnSync(process.execPath, ['--input-type=module','--check'], { input: decode(files.get('runtime.js')), encoding: 'utf8' });
     assert.equal(check.status, 0, check.stderr);
@@ -56,6 +59,13 @@ try {
     assert.ok(decode(files.get('runtime.js')).includes('starterPlayer: Object.freeze'));
     assert.ok(decode(files.get('runtime.js')).includes('function setScaleAnchored'));
     assert.ok(decode(files.get('runtime/PlayCameraController.js')).includes('../vendor/three.module.min.js'));
+    assert.ok(decode(files.get('runtime/Water.js')).includes('../vendor/three.module.min.js'));
+    assert.ok(decode(files.get('runtime.js')).includes('createWaterMaterial'));
+    assert.ok(decode(files.get('runtime.js')).includes('physics.setWaterSurfaces'));
+    assert.ok(decode(files.get('runtime.js')).includes('getWaterContacts'));
+    assert.ok(decode(files.get('runtime.js')).includes('qualityPresets'));
+    assert.ok(decode(files.get('runtime.js')).includes('qualitySettings.pixelRatioCap'));
+    assert.equal(JSON.parse(decode(files.get('game-data.json'))).scene.entities.at(-1).type, 'water');
     assert.equal(JSON.parse(decode(files.get('game-data.json'))).scene.id, 's2');
     const exportedHtml = decode(files.get('index.html'));
     assert.ok(exportedHtml.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));

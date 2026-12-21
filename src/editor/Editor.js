@@ -1,5 +1,5 @@
-import { CHARACTER_SCRIPT_TEMPLATE, DEFAULT_SCRIPT_TEMPLATE } from '../scripting/ScriptManager.js?v=ui23';
-import { ProfilerPanel } from './ProfilerPanel.js?v=perf16';
+import { SCRIPT_TEMPLATES } from '../scripting/ScriptManager.js?v=script-templates1';
+import { ProfilerPanel } from './ProfilerPanel.js?v=heavy-metrics1';
 import { ExplorerClipboard } from './ExplorerClipboard.js?v=clipboard10';
 import { StudioMenu } from './StudioMenu.js?v=pizza-tycoon1';
 import { icon } from './Icons.js';
@@ -8,11 +8,11 @@ import { icon } from './Icons.js';
  */
 
 import { Viewport } from './Viewport.js?v=worldoutline1';
-import { HierarchyPanel } from './Hierarchy.js?v=children-menu1';
-import { InspectorPanel } from './Inspector.js?v=properties1';
+import { HierarchyPanel } from './Hierarchy.js?v=useful-insert1';
+import { InspectorPanel } from './Inspector.js?v=dirty-properties1';
 import { AssetBrowser } from './AssetBrowser.js?v=studio3';
 import { Toolbox } from './Toolbox.js?v=toolbox27';
-import { Toolbar } from './Toolbar.js?v=runtime-rollback1';
+import { Toolbar } from './Toolbar.js?v=water-insert1';
 import { ScriptEditorPanel } from './ScriptEditor.js?v=broadcast1';
 import { AnimationPanel } from './AnimationPanel.js';
 import { escapeHtml, isEditableElement } from '../utils/Helpers.js';
@@ -63,8 +63,9 @@ export class Editor {
             this.inspector.render();
             this.toolbar.render();
         });
-        e.on('entity:transformed', () => {
-            this.inspector.render();
+        e.on('entity:transformed', change => {
+            if (!change || typeof change !== 'object') return;
+            this.inspector.syncTransformFields(change.id, change.fields || []);
         });
         e.on('undo:changed', () => this.toolbar.render());
         e.on('project:changed', () => {
@@ -306,7 +307,7 @@ export class Editor {
         });
     }
 
-    requestCreateScript({ parentId = null, storage = false } = {}) {
+    requestCreateScript({ parentId = null, storage = false, template = 'basic' } = {}) {
         if (this.engine.runtime.state !== 'stopped') return;
         const manager = this.engine.scriptManager;
         const scripts = manager.getAllScripts();
@@ -318,8 +319,7 @@ export class Editor {
                 <input id="create-script-name" type="text" value="Script${n}.js" maxlength="100" required autocomplete="off">
                 <label for="create-script-template">Template</label>
                 <select id="create-script-template">
-                    <option value="default">Basic script</option>
-                    <option value="character">Character movement</option>
+                    ${Object.entries(SCRIPT_TEMPLATES).map(([key, definition]) => `<option value="${key}" ${key === template ? 'selected' : ''}>${escapeHtml(definition.label)}</option>`).join('')}
                 </select>
                 <div class="script-name-error" role="alert" hidden></div>
                 <div class="menu-footer"><button type="button" class="script-small-btn create-cancel">Cancel</button>
@@ -339,8 +339,8 @@ export class Editor {
             else if (scripts.some(s => s.name.toLowerCase() === name.toLowerCase())) message = 'A script with that name already exists.';
             if (message) { error.textContent = message; error.hidden = false; input.focus(); return; }
             if (parentId && !this.engine.sceneManager.getEntity(parentId)) { close(); return; }
-            const template = form.querySelector('#create-script-template').value;
-            const script = manager.createScript(name, template === 'character' ? CHARACTER_SCRIPT_TEMPLATE : DEFAULT_SCRIPT_TEMPLATE);
+            const templateKey = form.querySelector('#create-script-template').value;
+            const script = manager.createScript(name, SCRIPT_TEMPLATES[templateKey]?.source || SCRIPT_TEMPLATES.basic.source);
             if (parentId) {
                 const parent = this.engine.sceneManager.getEntity(parentId);
                 this.engine.sceneManager.updateEntity(parentId, { scripts: [...(parent.scripts || []), script.id] });

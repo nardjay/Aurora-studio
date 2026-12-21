@@ -85,6 +85,9 @@ input[type=checkbox], input[type=range] { accent-color: var(--accent); }
 .mini-select { padding: 5px 7px; border-radius: 6px; background: var(--bg-2); }
 .panel-body { padding: 9px; }
 .hier-row { min-height: 32px; padding: 5px 6px; gap: 8px; margin: 2px 0; border: 1px solid transparent; border-radius: 6px; }
+.hierarchy-virtual { position: relative; flex: none; overflow-anchor: none; }
+.hierarchy-virtual .hier-row { height: 32px; min-height: 32px; margin: 0; }
+.hierarchy-virtual .hier-script { min-height: 0; box-sizing: border-box; overflow: hidden; }
 .hier-row:hover { background: var(--bg-2); }
 .hier-row.selected { background: #9189ff24; border-color: #9189ff55; color: #fff; }
 .hier-icon { color: #aaa3ff; display: flex; align-items: center; }
@@ -312,6 +315,8 @@ button.document-tab.active { border-bottom-color: var(--accent); }
 .insert-menu { width: 175px; max-height: calc(100vh - 12px); overflow-y: auto; }
 .insert-menu button { padding: 5px 7px; }
 .insert-heading { color: var(--text-2); font-size: 10px; padding: 5px 7px; }
+.insert-category { color: var(--text-1); font-size: 10px; font-weight: 650; padding: 8px 7px 3px; border-top: 1px solid var(--border); }
+.insert-category:first-child { border-top: 0; }
 .compact-ui .studio-titlebar { min-height: 38px; gap: 8px; padding: 0 10px; }
 .compact-ui .studio-mark { width: 27px; height: 27px; border-radius: 6px; }
 .compact-ui .studio-mark .ui-icon { width: 19px; height: 19px; }

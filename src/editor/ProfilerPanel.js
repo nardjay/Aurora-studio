@@ -34,8 +34,10 @@ export class ProfilerPanel {
                 ['Frame p95', p.p95.toFixed(2) + ' ms'], ['Update / batch CPU', p.updateMs.toFixed(2) + ' ms'],
                 ['Render submission CPU', p.renderMs.toFixed(2) + ' ms'],
                 ['Draw calls', stats.drawCalls.toLocaleString()], ['Triangles', stats.triangles.toLocaleString()],
-                ['Objects', stats.objectCount.toLocaleString()], ['Batched instances', stats.instances.toLocaleString()],
-                ['Batches', stats.batches], ['JS heap', stats.memory ? stats.memory.usedJSHeapMB + ' MB' : 'Unavailable']
+                ['Objects', stats.objectCount.toLocaleString()], ['Physics bodies', stats.physicsBodies.toLocaleString()],
+                ['Broadphase checks', stats.broadphaseChecks.toLocaleString()], ['Script instances', stats.scriptInstances.toLocaleString()],
+                ['Batched instances', stats.instances.toLocaleString()], ['Batches', stats.batches],
+                ['Graphics quality', stats.graphicsQuality], ['JS heap', stats.memory ? stats.memory.usedJSHeapMB + ' MB' : 'Unavailable']
             ];
             this.element.querySelector('.profile-metrics').innerHTML = metrics.map(([label, value]) =>
                 `<div><span>${label}</span><b>${value}</b></div>`).join('');

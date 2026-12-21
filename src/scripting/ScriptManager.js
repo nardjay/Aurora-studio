@@ -3,12 +3,13 @@
  */
 
 import { ScriptLoader } from './ScriptLoader.js?v=ui20';
-import { createScriptContext } from './ScriptAPI.js?v=collision-toggle1';
+import { createScriptContext, runScriptContext } from './ScriptAPI.js?v=script-lifecycle-cleanup1';
 import { ScriptMessageBus } from './ScriptMessageBus.js?v=1';
 import { generateId } from '../utils/Helpers.js';
 
 export const DEFAULT_SCRIPT_TEMPLATE = `// Aurora 3D Script (ES Module)
 // Lifecycle: onStart(api), onUpdate(dt, api), onDestroy(api), onCollision(event, api)
+// Timers and api.on(event, callback) subscriptions are cleaned up when Play stops.
 // Communicate across scripts with api.broadcast(channel, payload) and api.onMessage(channel, callback).
 
 export default {
@@ -55,12 +56,28 @@ export default {
 };
 `;
 
+export const SCRIPT_TEMPLATES = {
+    basic: { label: 'Basic / Rotate', source: DEFAULT_SCRIPT_TEMPLATE },
+    character: { label: 'Character Controller', source: CHARACTER_SCRIPT_TEMPLATE },
+    timer: { label: 'Timer Loop', source: `export default {\n    timerId: null,\n    onStart(api) {\n        this.timerId = api.setInterval(() => api.log('Timer tick'), 1000);\n    },\n    onDestroy(api) {\n        if (this.timerId !== null) api.clearInterval(this.timerId);\n    }\n};\n` },
+    uiButton: { label: 'UI Button Events', source: `export default {\n    onStart(api) {\n        api.on('ui:clicked', id => {\n            api.log('Clicked UI element:', id);\n        });\n    }\n};\n` },
+    collision: { label: 'Collision Events', source: `export default {\n    onCollision(event, api) {\n        api.log('Collision:', event.a, 'with', event.b);\n    }\n};\n` },
+    messageReceiver: { label: 'Message Receiver', source: `export default {\n    onStart(api) {\n        api.onMessage('game:event', (payload, info) => {\n            api.log('Message from', info.senderId, payload);\n        });\n    }\n};\n` },
+    messageSender: { label: 'Message Sender', source: `export default {\n    onStart(api) {\n        api.broadcast('game:event', { ready: true });\n    }\n};\n` },
+    spawner: { label: 'Object Spawner', source: `export default {\n    onStart(api) {\n        const spawned = api.spawnObject('cube', { name: 'Spawned Part', position: [0, 2, 0] });\n        api.log('Spawned:', spawned?.name || 'nothing');\n    }\n};\n` },
+    waterSensor: { label: 'Water Sensor', source: `export default {\n    wasInWater: false,\n    onUpdate(dt, api) {\n        const inWater = api.isInWater();\n        if (inWater !== this.wasInWater) api.log(inWater ? 'Entered water' : 'Left water');\n        this.wasInWater = inWater;\n    }\n};\n` },
+    visibility: { label: 'Visibility Toggle', source: `export default {\n    visible: true,\n    onUpdate(dt, api) {\n        if (api.input.isKeyPressed('KeyV')) {\n            this.visible = !this.visible;\n            api.setVisible(this.visible);\n        }\n    }\n};\n` },
+    clickToMove: { label: 'Click-to-Move Camera', source: `export default {\n    onStart(api) {\n        api.camera.setClickToMove(true);\n    },\n    onDestroy(api) {\n        api.camera.setClickToMove(false);\n    }\n};\n` }
+};
+
 export class ScriptManager {
     constructor(logger = null) {
         this.logger = logger;
         this.loader = new ScriptLoader();
         this.scripts = new Map(); // scriptId -> { id, name, source, updatedAt }
         this.instances = []; // active runtime script instances
+        this.instancesByEntity = new Map();
+        this._generation = 0;
         this.messageBus = new ScriptMessageBus(logger);
     }
 
@@ -117,45 +134,84 @@ export class ScriptManager {
 
     async startAll(entities, contextFactoryDeps) {
         this.stopAll();
+        const generation = this._generation;
+        const tasks = [];
         for (const entity of entities) {
-            if (!entity.scripts || entity.scripts.length === 0) continue;
-            for (const scriptId of entity.scripts) {
+            for (const scriptId of entity.scripts || []) {
                 const script = this.scripts.get(scriptId);
-                if (!script) continue;
-                let api = null;
+                if (script) tasks.push({ entity, script });
+            }
+        }
+
+        // Module parsing/imports can happen concurrently, but onStart stays in scene order
+        // so scripts retain deterministic initialization semantics.
+        const loaded = new Array(tasks.length);
+        let cursor = 0;
+        const loadWorker = async () => {
+            while (generation === this._generation) {
+                const index = cursor++;
+                if (index >= tasks.length) return;
+                const { script } = tasks[index];
                 try {
-                    const hooks = await this.loader.loadModuleFromSource(script.source, script.name);
-                    api = createScriptContext({
-                        entityId: entity.id,
-                        ...contextFactoryDeps,
-                        messages: this.messageBus
-                    });
-                    const runtimeEntry = {
-                        entityId: entity.id,
-                        scriptId: script.id,
-                        name: script.name,
-                        hooks,
-                        api
-                    };
-                    if (hooks.onStart) hooks.onStart(api);
-                    runtimeEntry.started = true;
-                    this.instances.push(runtimeEntry);
-                } catch (err) {
-                    // A script whose startup failed must not keep ticking or leak subscriptions.
-                    api?._dispose?.();
-                    this.logger?.error(`Script load/start error (${script.name}): ${err.message}`, err);
+                    loaded[index] = { hooks: await this.loader.loadModuleFromSource(script.source, script.name) };
+                } catch (error) {
+                    loaded[index] = { error };
                 }
+            }
+        };
+        const workerCount = Math.min(8, tasks.length);
+        await Promise.all(Array.from({ length: workerCount }, () => loadWorker()));
+        if (generation !== this._generation) return;
+
+        for (let index = 0; index < tasks.length; index++) {
+            if (generation !== this._generation) return;
+            const { entity, script } = tasks[index];
+            const result = loaded[index];
+            if (result?.error) {
+                this.logger?.error(`Script load/start error (${script.name}): ${result.error.message}`, result.error);
+                continue;
+            }
+            let api = null;
+            try {
+                api = createScriptContext({
+                    entityId: entity.id,
+                    ...contextFactoryDeps,
+                    messages: this.messageBus
+                });
+                const runtimeEntry = {
+                    entityId: entity.id,
+                    scriptId: script.id,
+                    name: script.name,
+                    hooks: result.hooks,
+                    api
+                };
+                if (result.hooks.onStart) runScriptContext(api, () => result.hooks.onStart(api));
+                if (generation !== this._generation) {
+                    api._dispose?.();
+                    return;
+                }
+                runtimeEntry.started = true;
+                this.instances.push(runtimeEntry);
+                if (!this.instancesByEntity.has(entity.id)) this.instancesByEntity.set(entity.id, []);
+                this.instancesByEntity.get(entity.id).push(runtimeEntry);
+            } catch (error) {
+                // A script whose startup failed must not keep ticking or leak subscriptions.
+                api?._dispose?.();
+                this.logger?.error(`Script load/start error (${script.name}): ${error.message}`, error);
             }
         }
     }
 
     updateAll(dt) {
         this.messageBus.flush();
-        const frameEntries = [...this.instances];
-        for (const entry of frameEntries) {
-            if (!this.instances.includes(entry) || !entry.hooks.onUpdate) continue;
+        const frameEntries = this.instances;
+        const generation = this._generation;
+        for (let index = 0; index < frameEntries.length; index++) {
+            if (generation !== this._generation) break;
+            const entry = frameEntries[index];
+            if (!entry.hooks.onUpdate) continue;
             try {
-                entry.hooks.onUpdate(dt, entry.api);
+                runScriptContext(entry.api, () => entry.hooks.onUpdate(dt, entry.api));
             } catch (err) {
                 this.logger?.error(`Script update error (${entry.name}): ${err.message}`, err);
                 // Disable only this hook until the next Play session; a single bad script must not spam logs.
@@ -165,11 +221,16 @@ export class ScriptManager {
     }
 
     dispatchCollision(event) {
-        for (const entry of [...this.instances]) {
+        const generation = this._generation;
+        const candidates = [
+            ...(this.instancesByEntity.get(event.a) || []),
+            ...(event.b === event.a ? [] : this.instancesByEntity.get(event.b) || [])
+        ];
+        for (const entry of candidates) {
+            if (generation !== this._generation) break;
             if (!entry.hooks.onCollision) continue;
-            if (entry.entityId !== event.a && entry.entityId !== event.b) continue;
             try {
-                entry.hooks.onCollision(event, entry.api);
+                runScriptContext(entry.api, () => entry.hooks.onCollision(event, entry.api));
             } catch (err) {
                 this.logger?.error(`Script collision error (${entry.name}): ${err.message}`, err);
                 entry.hooks.onCollision = null;
@@ -178,12 +239,14 @@ export class ScriptManager {
     }
 
     stopAll() {
+        this._generation++;
         const stopped = this.instances;
         this.instances = [];
+        this.instancesByEntity.clear();
         for (const entry of stopped) {
             if (entry.started && entry.hooks.onDestroy) {
                 try {
-                    entry.hooks.onDestroy(entry.api);
+                    runScriptContext(entry.api, () => entry.hooks.onDestroy(entry.api));
                 } catch (err) {
                     this.logger?.warn(`Script onDestroy error (${entry.name}): ${err.message}`, err);
                 }

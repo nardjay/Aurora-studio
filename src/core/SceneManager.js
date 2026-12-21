@@ -6,7 +6,8 @@ import * as THREE from '../../vendor/three/three.module.min.js';
 import { GLTFLoader } from '../../vendor/three/addons/loaders/GLTFLoader.js';
 import { OBJLoader } from '../../vendor/three/addons/loaders/OBJLoader.js';
 import { generateId, degToRad, radToDeg, deepClone, roundTo } from '../utils/Helpers.js';
-import { createDefaultMaterialData, buildThreeMaterial, updateThreeMaterial } from '../rendering/Materials.js';
+import { createDefaultMaterialData } from '../rendering/Materials.js';
+import { createWaterData, createWaterMaterial, updateWaterMaterial, advanceWaterMaterial } from '../rendering/Water.js?v=water-shader1';
 import { anchorObjectBounds, getObjectWorldBounds } from './TransformMath.js';
 
 function vector3(value, fallback, field, { positive = false } = {}) {
@@ -29,6 +30,7 @@ export function createEmptyScene(name = 'Main Scene') {
             environmentEnabled: true,
             gravity: -9.81,
             shadowsEnabled: true,
+            graphicsQuality: 'high',
             starterPlayer: { walkSpeed: 4, sprintSpeed: 7, jumpPower: 6 }
         },
         entities: []
@@ -102,6 +104,7 @@ export class SceneManager {
             cone: 'Cone',
             torus: 'Torus',
             capsule: 'Capsule',
+            water: 'Water',
             directionalLight: 'Directional Light',
             pointLight: 'Point Light',
             spotLight: 'Spot Light',
@@ -109,7 +112,7 @@ export class SceneManager {
             model: 'Model'
         };
 
-        const isMeshType = ['cube', 'box', 'sphere', 'cylinder', 'plane', 'cone', 'torus', 'capsule'].includes(type);
+        const isMeshType = ['cube', 'box', 'sphere', 'cylinder', 'plane', 'cone', 'torus', 'capsule', 'water'].includes(type);
         const isLightType = ['directionalLight', 'pointLight', 'spotLight'].includes(type);
 
         const entity = {
@@ -119,12 +122,13 @@ export class SceneManager {
             parentId: options.parentId || null,
             visible: options.visible !== false,
             locked: Boolean(options.locked),
-            position: vector3(options.position, [0, type === 'plane' ? 0 : 0.5, 0], 'position'),
-            rotation: vector3(options.rotation, type === 'plane' ? [-90, 0, 0] : [0, 0, 0], 'rotation'),
-            scale: vector3(options.scale, type === 'plane' ? [12, 12, 1] : [1, 1, 1], 'scale', { positive: true }),
-            castShadow: options.castShadow !== undefined ? options.castShadow : (type !== 'plane'),
+            position: vector3(options.position, [0, type === 'plane' ? 0 : type === 'water' ? 0.25 : 0.5, 0], 'position'),
+            rotation: vector3(options.rotation, ['plane', 'water'].includes(type) ? [-90, 0, 0] : [0, 0, 0], 'rotation'),
+            scale: vector3(options.scale, ['plane', 'water'].includes(type) ? [12, 12, 1] : [1, 1, 1], 'scale', { positive: true }),
+            castShadow: options.castShadow !== undefined ? options.castShadow : (type !== 'plane' && type !== 'water'),
             receiveShadow: options.receiveShadow !== false,
-            material: isMeshType ? createDefaultMaterialData(options.material || {}) : null,
+            material: isMeshType && type !== 'water' ? createDefaultMaterialData(options.material || {}) : null,
+            water: type === 'water' ? createWaterData(options.water || {}) : null,
             light: isLightType ? {
                 color: options.light?.color || '#ffffff',
                 intensity: Number(options.light?.intensity ?? (type === 'directionalLight' ? 1.5 : 2.0)),
@@ -182,9 +186,12 @@ export class SceneManager {
             case 'plane':
             case 'cone':
             case 'torus':
-            case 'capsule': {
+            case 'capsule':
+            case 'water': {
                 const geom = this.resources.getPrimitiveGeometry(entity.type);
-                const mat = buildThreeMaterial(entity.material || {}, this.textureResolver);
+                const mat = entity.type === 'water'
+                    ? createWaterMaterial(entity.water)
+                    : this.resources.getSharedMaterial(entity.material || {}, this.textureResolver);
                 obj = new THREE.Mesh(geom, mat);
                 obj.castShadow = entity.castShadow !== false;
                 obj.receiveShadow = entity.receiveShadow !== false;
@@ -352,6 +359,12 @@ export class SceneManager {
         return this.objects.get(id) || null;
     }
 
+    updateWater(deltaTime) {
+        for (const entity of this.entities.values()) {
+            if (entity.type === 'water') advanceWaterMaterial(this.objects.get(entity.id)?.material, deltaTime);
+        }
+    }
+
     getAllEntities() {
         return Array.from(this.entities.values());
     }
@@ -363,15 +376,24 @@ export class SceneManager {
     syncEntityFromObject3D(entityId) {
         const entity = this.entities.get(entityId);
         const obj = this.objects.get(entityId);
-        if (!entity || !obj) return;
-        entity.position = [roundTo(obj.position.x), roundTo(obj.position.y), roundTo(obj.position.z)];
-        entity.rotation = [roundTo(radToDeg(obj.rotation.x)), roundTo(radToDeg(obj.rotation.y)), roundTo(radToDeg(obj.rotation.z))];
-        entity.scale = [roundTo(obj.scale.x), roundTo(obj.scale.y), roundTo(obj.scale.z)];
-        const helper = this.helpers.get(entityId);
-        helper?.update?.();
-        if (this.debugColliders.visible) {
+        if (!entity || !obj) return [];
+        const next = {
+            position: [roundTo(obj.position.x), roundTo(obj.position.y), roundTo(obj.position.z)],
+            rotation: [roundTo(radToDeg(obj.rotation.x)), roundTo(radToDeg(obj.rotation.y)), roundTo(radToDeg(obj.rotation.z))],
+            scale: [roundTo(obj.scale.x), roundTo(obj.scale.y), roundTo(obj.scale.z)]
+        };
+        const changedFields = [];
+        for (const [field, value] of Object.entries(next)) {
+            if (!Array.isArray(entity[field]) || value.some((component, index) => component !== entity[field][index])) {
+                entity[field] = value;
+                changedFields.push(field);
+            }
+        }
+        if (changedFields.length) this.helpers.get(entityId)?.update?.();
+        if (this.debugColliders.visible && changedFields.length) {
             this.rebuildPhysicsDebug();
         }
+        return changedFields;
     }
 
     updateEntity(entityId, patch) {
@@ -390,26 +412,30 @@ export class SceneManager {
         if (patch.locked !== undefined) {
             entity.locked = Boolean(patch.locked);
         }
-        if (patch.position) {
-            entity.position = [...patch.position];
+        if (patch.position && patch.position.some((value, index) => Number(value) !== entity.position[index])) {
+            entity.position = patch.position.map(Number);
             obj.position.set(entity.position[0], entity.position[1], entity.position[2]);
         }
-        if (patch.rotation) {
-            entity.rotation = [...patch.rotation];
+        if (patch.rotation && patch.rotation.some((value, index) => Number(value) !== entity.rotation[index])) {
+            entity.rotation = patch.rotation.map(Number);
             obj.rotation.set(degToRad(entity.rotation[0]), degToRad(entity.rotation[1]), degToRad(entity.rotation[2]));
         }
         if (patch.scale) {
             const nextScale = patch.scale.map(value => Math.max(0.001, Math.abs(Number(value) || 0)));
-            const changedAxes = ['x', 'y', 'z'].filter((axis, index) => nextScale[index] !== obj.scale[axis]);
-            const oldBounds = changedAxes.length ? getObjectWorldBounds(obj) : null;
-            entity.scale = nextScale;
-            obj.scale.set(entity.scale[0], entity.scale[1], entity.scale[2]);
-            obj.updateMatrix();
-            obj.updateMatrixWorld(true);
-            if (oldBounds && !oldBounds.isEmpty()) {
-                const newBounds = getObjectWorldBounds(obj);
-                for (const axis of changedAxes) anchorObjectBounds(obj, oldBounds, newBounds, axis, 1);
-                entity.position = obj.position.toArray().map(value => roundTo(value));
+            if (nextScale.every((value, index) => value === entity.scale[index])) {
+                // A repeated UI/input value is not a scene change.
+            } else {
+                const changedAxes = ['x', 'y', 'z'].filter((axis, index) => nextScale[index] !== obj.scale[axis]);
+                const oldBounds = changedAxes.length ? getObjectWorldBounds(obj) : null;
+                entity.scale = nextScale;
+                obj.scale.set(entity.scale[0], entity.scale[1], entity.scale[2]);
+                obj.updateMatrix();
+                obj.updateMatrixWorld(true);
+                if (oldBounds && !oldBounds.isEmpty()) {
+                    const newBounds = getObjectWorldBounds(obj);
+                    for (const axis of changedAxes) anchorObjectBounds(obj, oldBounds, newBounds, axis, 1);
+                    entity.position = obj.position.toArray().map(value => roundTo(value));
+                }
             }
         }
         if (patch.castShadow !== undefined && obj.isMesh) {
@@ -422,7 +448,11 @@ export class SceneManager {
         }
         if (patch.material && obj.isMesh && obj.material) {
             entity.material = { ...(entity.material || createDefaultMaterialData()), ...patch.material };
-            updateThreeMaterial(obj.material, entity.material, this.textureResolver);
+            obj.material = this.resources.getSharedMaterial(entity.material, this.textureResolver);
+        }
+        if (patch.water && entity.type === 'water') {
+            entity.water = createWaterData({ ...entity.water, ...patch.water });
+            updateWaterMaterial(obj.material, entity.water);
         }
         if (patch.light && entity.light) {
             entity.light = { ...entity.light, ...patch.light };

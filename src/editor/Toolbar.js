@@ -4,7 +4,7 @@ import { SceneTools } from './SceneTools.js?v=scene22';
  */
 
 import { escapeHtml, downloadText } from '../utils/Helpers.js';
-import { icon } from './Icons.js';
+import { icon } from './Icons.js?v=water-icon1';
 import { createBlockCharacter } from '../core/BlockCharacter.js?v=compact-avatar2';
 import { ModelTools } from './ModelTools.js?v=scene23';
 
@@ -68,7 +68,7 @@ export class Toolbar {
                     group('History', tool('undo','Undo','undo') + tool('redo','Redo','redo'))
                 )}
                 ${page('Model', group('Character', `<button class="ribbon-tool" id="tb-character" title="Insert a compact, articulated player character">${icon('cube', 22)}<span>Character</span></button>`) + group('Insert objects',
-                    [['cube','Part','cube'],['sphere','Sphere','sphere'],['cylinder','Cylinder','cylinder'],['plane','Plane','plane'],['cone','Cone','cone'],['torus','Torus','torus'],['capsule','Capsule','capsule'],['modelGroup','Model','modelGroup'],['folder','Folder','group'],['directionalLight','Light','light'],['camera','Camera','camera']].map(([type,label,glyph]) =>
+                    [['cube','Part','cube'],['sphere','Sphere','sphere'],['cylinder','Cylinder','cylinder'],['plane','Plane','plane'],['cone','Cone','cone'],['torus','Torus','torus'],['capsule','Capsule','capsule'],['water','Water','water'],['modelGroup','Model','modelGroup'],['folder','Folder','group'],['directionalLight','Light','light'],['camera','Camera','camera']].map(([type,label,glyph]) =>
                         `<button class="ribbon-tool insert-tool" data-insert="${type}">${icon(glyph, 22)}<span>${label}</span></button>`).join('')
                 ) + group('Organize', `<button class="ribbon-tool" id="tb-group-model">${icon('modelGroup', 22)}<span>Group Model</span></button>
                     <button class="ribbon-tool" id="tb-group-folder">${icon('group', 22)}<span>Group Folder</span></button>
@@ -86,6 +86,11 @@ export class Toolbar {
             </div>
         `;
         const q = (sel) => this.container.querySelector(sel);
+        const reportRuntimeError = (action, error) => {
+            const message = error?.message || `Could not ${action} runtime.`;
+            this.engine.logger?.error(`Failed to ${action} runtime: ${message}`, error);
+            this.editor.toast(message, 'error');
+        };
         q('#tb-menu')?.addEventListener('click', () => this.editor.studioMenu.main());
         q('#tb-settings')?.addEventListener('click', () => this.editor.studioMenu.settings());
         q('#tb-workspace-focus')?.addEventListener('click', () => this.editor.studioMenu.toggleFocus());
@@ -218,28 +223,58 @@ export class Toolbar {
         });
 
         q('#tb-play')?.addEventListener('click', async () => {
-            this.editor.showScene();
-            this.editor.viewport.setEditorHelpersVisible(false);
             try {
+                this.editor.showScene();
+                this.editor.viewport.setEditorHelpersVisible(false);
                 await this.engine.runtime.play();
-                this.render();
             } catch (error) {
                 this.editor.viewport.setEditorHelpersVisible(true);
-                this.editor.toast(error.message || 'Could not start play mode.', 'error');
+                reportRuntimeError('start', error);
+            } finally {
                 this.render();
             }
         });
-        q('#tb-pause')?.addEventListener('click', () => { this.engine.runtime.pause(); this.render(); });
-        q('#tb-resume')?.addEventListener('click', () => { this.engine.runtime.resume(); this.render(); });
+        q('#tb-pause')?.addEventListener('click', () => {
+            try {
+                this.engine.runtime.pause();
+            } catch (error) {
+                reportRuntimeError('pause', error);
+            } finally {
+                this.render();
+            }
+        });
+        q('#tb-resume')?.addEventListener('click', () => {
+            try {
+                this.engine.runtime.resume();
+            } catch (error) {
+                reportRuntimeError('resume', error);
+            } finally {
+                this.render();
+            }
+        });
         q('#tb-stop')?.addEventListener('click', () => {
-            this.engine.runtime.stop();
-            this.editor.viewport.setEditorHelpersVisible(true);
-            this.editor.refreshPanels();
-            this.render();
+            try {
+                this.engine.runtime.stop();
+            } catch (error) {
+                reportRuntimeError('stop', error);
+            } finally {
+                this.editor.viewport.setEditorHelpersVisible(true);
+                try {
+                    this.editor.refreshPanels();
+                } catch (error) {
+                    reportRuntimeError('refresh editor panels', error);
+                }
+                this.render();
+            }
         });
         q('#tb-restart')?.addEventListener('click', async () => {
-            await this.engine.runtime.restart();
-            this.render();
+            try {
+                await this.engine.runtime.restart();
+            } catch (error) {
+                reportRuntimeError('restart', error);
+            } finally {
+                this.render();
+            }
         });
     }
 }

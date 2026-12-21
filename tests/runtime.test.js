@@ -47,4 +47,79 @@ assert.equal(inputActive, false);
 assert.equal(physicsClears, 2, 'physics is cleared before startup and again during rollback');
 assert.equal(restoredScene.id, editorScene.id, 'the pre-play editor scene is restored on failure');
 
-console.log('PASS runtime.test.js (project setup, ScriptManager CRUD, runtime rollback)');
+// Repeated lifecycle calls are safe: startup and each state transition run once.
+let starts = 0, stops = 0, pauses = 0, resumes = 0;
+const stableScene = { id: 'stable-scene', name: 'Stable', settings: { gravity: -9.81 }, entities: [] };
+const stableRuntime = new GameRuntime({
+    sceneManager: {
+        settings: stableScene.settings,
+        serialize: () => stableScene,
+        getAllEntities: () => [],
+        loadSceneData() {}
+    },
+    editorCamera: null,
+    physics: { clear() {}, onCollision: () => () => {} },
+    scriptManager: {
+        async startAll() { starts++; },
+        stopAll() { stops++; }
+    },
+    audio: {
+        stopAll() {},
+        pauseAll() { pauses++; },
+        resumeAll() { resumes++; }
+    },
+    animationManager: { play() {}, stop() {} },
+    input: { setActive() {} },
+    events: { emit() {} },
+    logger: { info() {}, error() {} }
+});
+await stableRuntime.play();
+await stableRuntime.play();
+assert.equal(starts, 1, 'duplicate play does not start scripts twice');
+stableRuntime.pause();
+stableRuntime.pause();
+assert.equal(pauses, 1, 'duplicate pause is ignored');
+stableRuntime.resume();
+stableRuntime.resume();
+assert.equal(resumes, 1, 'duplicate resume is ignored');
+stableRuntime.stop();
+stableRuntime.stop();
+assert.equal(stops, 1, 'duplicate stop only cleans up once');
+assert.equal(stableRuntime.state, 'stopped');
+
+// A pause failure rolls back to playing; a stop failure still runs remaining cleanup and restores the scene.
+let inputEnabled = false, stoppedAudio = 0, stoppedAnimation = 0, restoredAfterStop = null;
+const guardedRuntime = new GameRuntime({
+    sceneManager: {
+        settings: stableScene.settings,
+        serialize: () => stableScene,
+        getAllEntities: () => [],
+        loadSceneData: scene => { restoredAfterStop = scene; }
+    },
+    editorCamera: null,
+    physics: { clear() {}, onCollision: () => () => {} },
+    scriptManager: { async startAll() {}, stopAll() { throw new Error('script cleanup failed'); } },
+    audio: {
+        pauseAll() { throw new Error('audio pause failed'); },
+        resumeAll() {},
+        stopAll() { stoppedAudio++; }
+    },
+    animationManager: { play() {}, stop() { stoppedAnimation++; } },
+    input: { setActive: active => { inputEnabled = active; } },
+    events: { emit() {} },
+    logger: { info() {}, error() {} }
+});
+guardedRuntime.state = 'playing';
+assert.throws(() => guardedRuntime.pause(), /audio pause failed/);
+assert.equal(guardedRuntime.state, 'playing', 'failed pause leaves the runtime playing');
+assert.equal(inputEnabled, true, 'failed pause restores active input');
+guardedRuntime._editorSnapshot = JSON.stringify(stableScene);
+assert.throws(() => guardedRuntime.stop(), /script cleanup failed/);
+assert.equal(guardedRuntime.state, 'stopped');
+assert.equal(stoppedAudio, 1, 'audio cleanup runs despite script cleanup failure');
+assert.equal(stoppedAnimation, 1, 'animation cleanup runs despite script cleanup failure');
+assert.equal(restoredAfterStop.id, stableScene.id, 'stop restores the editor scene after subsystem failures');
+guardedRuntime.stop();
+assert.equal(stoppedAudio, 1, 'a second stop is harmless after failed cleanup');
+
+console.log('PASS runtime.test.js (rollback, lifecycle guards, and cleanup error handling)');

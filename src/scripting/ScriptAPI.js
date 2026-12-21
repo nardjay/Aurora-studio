@@ -5,6 +5,45 @@
 
 import { degToRad, radToDeg } from '../utils/Helpers.js';
 
+const NATIVE_TIMER_KEY = Symbol.for('Aurora.NativeScriptTimers');
+if (!globalThis[NATIVE_TIMER_KEY]) {
+    globalThis[NATIVE_TIMER_KEY] = {
+        setTimeout: globalThis.setTimeout.bind(globalThis),
+        setInterval: globalThis.setInterval.bind(globalThis),
+        clearTimeout: globalThis.clearTimeout.bind(globalThis),
+        clearInterval: globalThis.clearInterval.bind(globalThis)
+    };
+}
+const nativeTimers = globalThis[NATIVE_TIMER_KEY];
+const SCRIPT_SCOPE_KEY = Symbol.for('Aurora.ScriptActiveApi');
+const TIMER_PATCH_KEY = Symbol.for('Aurora.ScriptTimersWrapped');
+if (!(SCRIPT_SCOPE_KEY in globalThis)) globalThis[SCRIPT_SCOPE_KEY] = null;
+
+export function runScriptContext(api, callback) {
+    const previous = globalThis[SCRIPT_SCOPE_KEY];
+    globalThis[SCRIPT_SCOPE_KEY] = api;
+    try { return callback(); }
+    finally { globalThis[SCRIPT_SCOPE_KEY] = previous; }
+}
+
+// Global timers called synchronously by a lifecycle/event callback are routed into
+// that script's resource scope. Outside script execution they retain native behavior.
+if (!globalThis[TIMER_PATCH_KEY]) {
+    globalThis[TIMER_PATCH_KEY] = true;
+    globalThis.setTimeout = (callback, delay, ...args) => globalThis[SCRIPT_SCOPE_KEY]
+        ? globalThis[SCRIPT_SCOPE_KEY].setTimeout(callback, delay, ...args)
+        : nativeTimers.setTimeout(callback, delay, ...args);
+    globalThis.setInterval = (callback, delay, ...args) => globalThis[SCRIPT_SCOPE_KEY]
+        ? globalThis[SCRIPT_SCOPE_KEY].setInterval(callback, delay, ...args)
+        : nativeTimers.setInterval(callback, delay, ...args);
+    globalThis.clearTimeout = timerId => globalThis[SCRIPT_SCOPE_KEY]
+        ? globalThis[SCRIPT_SCOPE_KEY].clearTimeout(timerId)
+        : nativeTimers.clearTimeout(timerId);
+    globalThis.clearInterval = timerId => globalThis[SCRIPT_SCOPE_KEY]
+        ? globalThis[SCRIPT_SCOPE_KEY].clearInterval(timerId)
+        : nativeTimers.clearInterval(timerId);
+}
+
 export function createScriptContext({
     entityId,
     engine,
@@ -18,12 +57,56 @@ export function createScriptContext({
     const getObject3D = (id = entityId) => engine.sceneManager.getObject3D(id);
 
     let lastJumpTime = -Infinity;
+    let disposed = false;
     const subscriptions = new Set();
+    const timers = new Map();
+    const trackTimer = (kind, callback, delay, args) => {
+        if (typeof callback !== 'function') throw new TypeError(`${kind} callback must be a function.`);
+        let timerId;
+        const wrapped = (...callbackArgs) => {
+            if (kind === 'timeout') timers.delete(timerId);
+            if (!disposed) runScriptContext(api, () => callback(...callbackArgs));
+        };
+        timerId = kind === 'timeout'
+            ? nativeTimers.setTimeout(wrapped, delay, ...args)
+            : nativeTimers.setInterval(wrapped, delay, ...args);
+        timers.set(timerId, kind);
+        return timerId;
+    };
+    const clearTrackedTimer = timerId => {
+        const kind = timers.get(timerId);
+        if (kind === 'timeout') nativeTimers.clearTimeout(timerId);
+        else if (kind === 'interval') nativeTimers.clearInterval(timerId);
+        timers.delete(timerId);
+    };
+    const subscribe = (eventName, callback, once = false) => {
+        if (typeof callback !== 'function' || !engine?.events) return () => {};
+        const scopedCallback = (...args) => runScriptContext(api, () => callback(...args));
+        const off = once ? engine.events.once(eventName, scopedCallback) : engine.events.on(eventName, scopedCallback);
+        subscriptions.add(off);
+        return () => { off(); subscriptions.delete(off); };
+    };
     const findUI = key => engine.sceneManager.settings.uiElements?.find(e => e.id === key || e.name === key);
     const refreshUI = () => engine.events.emit('ui:changed');
     const api = {
         entityId,
-        _dispose() { for (const off of subscriptions) off(); subscriptions.clear(); },
+        _dispose() {
+            if (disposed) return;
+            disposed = true;
+            for (const off of subscriptions) off();
+            subscriptions.clear();
+            for (const timerId of [...timers.keys()]) clearTrackedTimer(timerId);
+        },
+        setTimeout(callback, delay = 0, ...args) { return trackTimer('timeout', callback, delay, args); },
+        setInterval(callback, delay = 0, ...args) { return trackTimer('interval', callback, delay, args); },
+        clearTimeout: clearTrackedTimer,
+        clearInterval: clearTrackedTimer,
+        on(eventName, callback) { return subscribe(eventName, callback); },
+        once(eventName, callback) { return subscribe(eventName, callback, true); },
+        events: Object.freeze({
+            on(eventName, callback) { return subscribe(eventName, callback); },
+            once(eventName, callback) { return subscribe(eventName, callback, true); }
+        }),
         get name() {
             return getEntity()?.name ?? '';
         },
@@ -135,7 +218,8 @@ export function createScriptContext({
         },
         onMessage(channel, callback) {
             if (typeof callback !== 'function' || !messages) return () => {};
-            const off = messages.subscribe(channel, callback, getEntity()?.name || entityId);
+            const scopedCallback = (...args) => runScriptContext(api, () => callback(...args));
+            const off = messages.subscribe(channel, scopedCallback, getEntity()?.name || entityId);
             subscriptions.add(off);
             return () => { off(); subscriptions.delete(off); };
         },
@@ -153,6 +237,7 @@ export function createScriptContext({
             if (!entity) return null;
             // Deep copy so scripts can never mutate live entity state through shared references.
             if (componentType === 'physics') return entity.physics ? structuredClone(entity.physics) : null;
+            if (componentType === 'water') return entity.water ? structuredClone(entity.water) : null;
             if (componentType === 'material') return entity.material ? structuredClone(entity.material) : null;
             if (componentType === 'audio') return entity.audio ? structuredClone(entity.audio) : null;
             if (componentType === 'light') return entity.light ? structuredClone(entity.light) : null;
@@ -164,18 +249,34 @@ export function createScriptContext({
                 const obj = engine.sceneManager.getObject3D(created.id);
                 physics.addBody(created.id, created.physics, created.physics.collider || {}, obj);
             }
+            if (created?.type === 'water') {
+                physics.addWaterSurface?.({
+                    id: created.id,
+                    object3D: engine.sceneManager.getObject3D(created.id),
+                    water: created.water
+                });
+            }
             return created ? { id: created.id, name: created.name } : null;
         },
         destroyObject(id = entityId) {
             physics.removeBody(id);
+            physics.removeWaterSurface?.(id);
             return engine.sceneManager.removeEntity(id);
         },
 
         // Physics helpers
         physics: Object.freeze({
             setCollisionEnabled: (enabled, id = entityId) => physics.setCollisionEnabled(id, enabled),
-            isCollisionEnabled: (id = entityId) => physics.isCollisionEnabled(id)
+            isCollisionEnabled: (id = entityId) => physics.isCollisionEnabled(id),
+            isInWater: (id = entityId) => physics.isInWater?.(id) ?? false,
+            getWaterContacts: (id = entityId) => physics.getWaterContacts?.(id) || []
         }),
+        isInWater(id = entityId) {
+            return physics.isInWater?.(id) ?? false;
+        },
+        getWaterContacts(id = entityId) {
+            return physics.getWaterContacts?.(id) || [];
+        },
         getContacts(id = entityId) {
             return physics.getContacts(id);
         },
@@ -266,7 +367,9 @@ export function createScriptContext({
             onClick(key, callback) {
                 const el = findUI(key);
                 if (!el) return () => {};
-                const off = engine.events.on('ui:clicked', id => { if (id === el.id) callback(); });
+                const off = engine.events.on('ui:clicked', id => {
+                    if (id === el.id) runScriptContext(api, () => callback());
+                });
                 subscriptions.add(off);
                 return () => { off(); subscriptions.delete(off); };
             },

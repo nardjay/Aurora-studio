@@ -49,6 +49,18 @@ frictionWorld.step(1 / 60);
 assert.ok(Math.abs(frictionWorld.getBody('friction-body').body.velocity.z) < 5,
     'friction should reduce tangential speed, not accelerate sliding in the same direction');
 
+// Sparse large scenes should prune broadphase checks instead of rescanning all earlier bodies.
+const sparseWorld = new PhysicsWorld({ gravity: { x: 0, y: 0, z: 0 } });
+const sparseBodyCount = 1000;
+for (let i = 0; i < sparseBodyCount; i++) {
+    sparseWorld.addBody(`sparse-${i}`, {
+        type: 'dynamic', useGravity: false, position: { x: i * 2, y: 0, z: 0 }
+    }, { shape: 'sphere', radius: 0.25 });
+}
+sparseWorld.step(1 / 60);
+assert.ok(sparseWorld.lastBroadphaseChecks < sparseBodyCount * sparseWorld.solverIterations * 2,
+    `sparse scene should be pruned efficiently (checks=${sparseWorld.lastBroadphaseChecks})`);
+
 // A rotated, scaled plane must have a thin vertical collision bound.
 const groundCollider = new Collider({ shape: 'box', size: { x: 1, y: 1, z: 1 } });
 const groundHalf = groundCollider.getHalfExtents({ x: 20, y: 20, z: 1 }, { x: -Math.PI / 2, y: 0, z: 0 });
@@ -56,12 +68,46 @@ assert.ok(Math.abs(groundHalf.x - 10) < 1e-8);
 assert.ok(Math.abs(groundHalf.y - 0.5) < 1e-8);
 assert.ok(Math.abs(groundHalf.z - 10) < 1e-8);
 const rotatedWorld = new PhysicsWorld();
-rotatedWorld.addBody('plane', { type: 'static' }, { shape: 'box', offset: { x: 0, y: -0.5, z: 0 } }, {
+rotatedWorld.addBody('plane', { type: 'static' }, { shape: 'box', offset: { x: 0, y: 0, z: -0.5 } }, {
     position: { x: 0, y: 0, z: 0 }, scale: { x: 20, y: 20, z: 1 }, rotation: { x: -Math.PI / 2, y: 0, z: 0 }
 });
 rotatedWorld.addBody('drop', { type: 'dynamic', position: { x: 0, y: 3, z: 0 } }, { shape: 'sphere', radius: 0.5 });
 for (let i = 0; i < 120; i++) rotatedWorld.step(1 / 60);
 assert.ok(Math.abs(rotatedWorld.getBody('drop').body.position.y - 0.5) < 0.12, 'Ball should rest on the rotated ground');
+
+// Collider offsets are local-space values: scale them, then rotate them into world space.
+const offsetCollider = new Collider({ offset: { x: 1, y: 2, z: 0 } });
+const offsetCenter = offsetCollider.getWorldCenter(
+    { x: 3, y: 4, z: 5 },
+    { x: 2, y: 3, z: 1 },
+    { x: 0, y: 0, z: Math.PI / 2 }
+);
+assert.ok(Math.abs(offsetCenter.x - (-3)) < 1e-8);
+assert.ok(Math.abs(offsetCenter.y - 6) < 1e-8);
+assert.ok(Math.abs(offsetCenter.z - 5) < 1e-8);
+const offsetBounds = offsetCollider.getAABB(
+    { x: 3, y: 4, z: 5 },
+    { x: 2, y: 3, z: 1 },
+    { x: 0, y: 0, z: Math.PI / 2 }
+);
+assert.ok(Math.abs((offsetBounds.min.x + offsetBounds.max.x) / 2 - offsetCenter.x) < 1e-8);
+assert.ok(Math.abs((offsetBounds.min.y + offsetBounds.max.y) / 2 - offsetCenter.y) < 1e-8);
+
+// Rotated collider offsets must affect narrow-phase collision placement too.
+const offsetWorld = new PhysicsWorld({ gravity: { x: 0, y: 0, z: 0 } });
+let offsetCollision = false;
+offsetWorld.onCollision(event => { if (event.phase === 'enter') offsetCollision = true; });
+offsetWorld.addBody('offset-box', { type: 'static' }, {
+    shape: 'box', size: { x: 1, y: 0.2, z: 0.2 }, offset: { x: 1, y: 0, z: 0 }
+}, {
+    position: { x: 0, y: 0, z: 0 }, scale: { x: 1, y: 1, z: 1 },
+    rotation: { x: 0, y: 0, z: Math.PI / 2 }
+});
+offsetWorld.addBody('offset-ball', {
+    type: 'dynamic', useGravity: false, linearDamping: 0, position: { x: 0, y: 1.6, z: 0 }
+}, { shape: 'sphere', radius: 0.15 });
+offsetWorld.step(1 / 60);
+assert.equal(offsetCollision, true, 'Rotated local collider offset should move the collision center with the body');
 
 // A rotated thin box must collide along its diagonal, not its AABB corners.
 for (const [position, expected] of [

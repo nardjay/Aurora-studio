@@ -5,8 +5,8 @@ import { buildPizzaTycoonProject } from './PizzaTycoonProject.js';
  */
 
 import { generateId, deepClone, remapProjectAssetReferences } from '../utils/Helpers.js';
-import { createEmptyScene } from './SceneManager.js?v=entity-validation1';
-import { DEFAULT_SCRIPT_TEMPLATE } from '../scripting/ScriptManager.js?v=ui23';
+import { createEmptyScene } from './SceneManager.js?v=heavy-scale1';
+import { DEFAULT_SCRIPT_TEMPLATE } from '../scripting/ScriptManager.js?v=script-templates1';
 
 /** Normalize a folder path to '/a/b' form ('/' for root, no trailing slash). */
 function normalizeFolderPath(folder) {
@@ -58,7 +58,7 @@ export function buildStarterProjectData() {
             material: { color: '#2b3240', metalness: 0.05, roughness: 0.85, opacity: 1, transparent: false, emissive: '#000000', emissiveIntensity: 0, wireframe: false, side: 'double' },
             light: null,
             camera: null,
-            physics: { enabled: true, type: 'static', mass: 1, useGravity: false, friction: 0.7, restitution: 0.2, collider: { shape: 'box', isTrigger: false, offset: [0, -0.5, 0], size: [1, 1, 1], radius: 0.5, height: 1 } },
+            physics: { enabled: true, type: 'static', mass: 1, useGravity: false, friction: 0.7, restitution: 0.2, collider: { shape: 'box', isTrigger: false, offset: [0, 0, -0.5], size: [1, 1, 1], radius: 0.5, height: 1 } },
             audio: { enabled: false, assetId: null, volume: 0.8, loop: false, spatial: false, playOnStart: false },
             scripts: []
         },

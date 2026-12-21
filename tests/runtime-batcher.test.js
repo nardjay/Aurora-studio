@@ -19,9 +19,23 @@ for (let i = 0; i < 6; i++) {
     objects.set(id, mesh);
     entities.set(id, { id, type: 'cube', material: { color: '#aabbcc' } });
 }
+for (const [id, metadata] of [
+    ['scripted', { scripts: ['script-id'] }],
+    ['physical', { physics: { enabled: true } }],
+    ['parented', { parentId: 'some-group' }]
+]) {
+    const mesh = new THREE.Mesh(geometry, material);
+    parent.add(mesh);
+    objects.set(id, mesh);
+    entities.set(id, { id, type: 'cube', material: { color: '#aabbcc' }, ...metadata });
+}
 const events = new EventSystem();
 const manager = { entities, getObject3D: id => objects.get(id) };
-const batcher = new RuntimeBatcher(scene, manager, events);
+const batcher = new RuntimeBatcher(scene, manager, events, { clips: [{ tracks: [{ entityId: 'animated' }] }] });
+const animated = new THREE.Mesh(geometry, material);
+parent.add(animated);
+objects.set('animated', animated);
+entities.set('animated', { id: 'animated', type: 'cube', material: { color: '#aabbcc' } });
 batcher.update(0, 'playing');
 assert.deepEqual(batcher.getStats(), { batches: 1, instances: 6 });
 const matrix = new THREE.Matrix4();

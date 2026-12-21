@@ -3,10 +3,13 @@
  */
 
 import * as THREE from '../../vendor/three/three.module.min.js';
+import { buildThreeMaterial, createDefaultMaterialData } from '../rendering/Materials.js';
 
 export class ResourceManager {
     constructor() {
         this.geometries = new Map();
+        this.materials = new Map();
+        this.materialKeys = new WeakMap();
         this.textures = new Map();
         this.objectUrls = new Map();
         this.textureLoader = new THREE.TextureLoader();
@@ -37,6 +40,9 @@ export class ResourceManager {
             case 'plane':
                 geom = new THREE.PlaneGeometry(params.width ?? 1, params.height ?? 1, 1, 1);
                 break;
+            case 'water':
+                geom = new THREE.PlaneGeometry(params.width ?? 1, params.height ?? 1, params.widthSegments ?? 64, params.heightSegments ?? 64);
+                break;
             case 'cone':
                 geom = new THREE.ConeGeometry(params.radius ?? 0.5, params.height ?? 1, params.radialSegments ?? 24);
                 break;
@@ -57,6 +63,18 @@ export class ResourceManager {
         }
         this.geometries.set(key, geom);
         return geom;
+    }
+
+    getSharedMaterial(materialData = {}, textureResolver = null) {
+        const data = createDefaultMaterialData(materialData);
+        const key = JSON.stringify(Object.keys(data).sort().map(name => [name, data[name]]));
+        let material = this.materials.get(key);
+        if (!material) {
+            material = buildThreeMaterial(data, textureResolver);
+            this.materials.set(key, material);
+            this.materialKeys.set(material, key);
+        }
+        return material;
     }
 
     async loadTextureFromUrl(key, url, isColor = true) {
@@ -113,7 +131,7 @@ export class ResourceManager {
                 if (child.material) {
                     const mats = Array.isArray(child.material) ? child.material : [child.material];
                     for (const mat of mats) {
-                        mat.dispose();
+                        if (!this.materialKeys.has(mat)) mat.dispose();
                     }
                 }
             }
@@ -131,6 +149,7 @@ export class ResourceManager {
         return {
             cachedGeometries: this.geometries.size,
             cachedTextures: this.textures.size,
+            cachedMaterials: this.materials.size,
             activeObjectUrls: this.objectUrls.size
         };
     }
@@ -138,6 +157,9 @@ export class ResourceManager {
     disposeAll() {
         for (const geom of this.geometries.values()) geom.dispose();
         this.geometries.clear();
+        for (const material of this.materials.values()) material.dispose();
+        this.materials.clear();
+        this.materialKeys = new WeakMap();
         for (const tex of this.textures.values()) tex.dispose();
         this.textures.clear();
         for (const url of this.objectUrls.values()) URL.revokeObjectURL(url);

@@ -4,6 +4,13 @@
 
 import * as THREE from '../../vendor/three/three.module.min.js';
 
+export const GRAPHICS_QUALITY_PRESETS = Object.freeze({
+    performance: Object.freeze({ pixelRatioCap: 1, shadowMapSize: 512 }),
+    balanced: Object.freeze({ pixelRatioCap: 1.25, shadowMapSize: 1024 }),
+    high: Object.freeze({ pixelRatioCap: 2, shadowMapSize: 2048 }),
+    ultra: Object.freeze({ pixelRatioCap: 2.5, shadowMapSize: 4096 })
+});
+
 export class Renderer {
     constructor(container) {
         this.container = container;
@@ -12,17 +19,15 @@ export class Renderer {
             powerPreference: 'high-performance',
             preserveDrawingBuffer: false
         });
-        this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
         this.renderer.shadowMap.enabled = true;
         this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
         this.renderer.toneMappingExposure = 1.05;
         this.renderer.outputColorSpace = THREE.SRGBColorSpace;
 
-        if (container) {
-            container.appendChild(this.renderer.domElement);
-            this.resize();
-        }
+        if (container) container.appendChild(this.renderer.domElement);
+        this.graphicsQuality = 'high';
+        this.setGraphicsQuality('high');
 
         this.fps = 0;
         this.frameTimeMs = 0;
@@ -60,6 +65,26 @@ export class Renderer {
         }
     }
 
+    setGraphicsQuality(quality = 'high', scene = null) {
+        const selected = Object.prototype.hasOwnProperty.call(GRAPHICS_QUALITY_PRESETS, quality) ? quality : 'high';
+        const preset = GRAPHICS_QUALITY_PRESETS[selected];
+        this.graphicsQuality = selected;
+        this.renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio || 1, preset.pixelRatioCap));
+        this.resize();
+        if (scene?.traverse) {
+            scene.traverse(object => {
+                if (!object.isLight || !object.shadow?.mapSize) return;
+                const size = preset.shadowMapSize;
+                if (object.shadow.mapSize.x === size && object.shadow.mapSize.y === size) return;
+                object.shadow.map?.dispose?.();
+                object.shadow.map = null;
+                object.shadow.mapSize.set(size, size);
+            });
+        }
+        this.renderer.shadowMap.needsUpdate = true;
+        return selected;
+    }
+
     setShadowsEnabled(enabled) {
         this.renderer.shadowMap.enabled = Boolean(enabled);
         this.renderer.shadowMap.needsUpdate = true;
@@ -85,6 +110,7 @@ export class Renderer {
             geometries: info.memory.geometries,
             textures: info.memory.textures,
             objectCount,
+            graphicsQuality: this.graphicsQuality,
             memory: mem
         };
     }

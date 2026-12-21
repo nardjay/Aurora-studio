@@ -20,11 +20,15 @@ export class Collider {
         this.height = Math.max(0.1, Number(options.height ?? 1.5));
     }
 
-    getWorldCenter(position) {
+    getWorldCenter(position, scale = { x: 1, y: 1, z: 1 }, rotation = null) {
+        const axes = colliderAxes(rotation);
+        const offsetX = this.offset.x * (scale.x ?? 1);
+        const offsetY = this.offset.y * (scale.y ?? 1);
+        const offsetZ = this.offset.z * (scale.z ?? 1);
         return {
-            x: position.x + this.offset.x,
-            y: position.y + this.offset.y,
-            z: position.z + this.offset.z
+            x: position.x + axes[0].x * offsetX + axes[1].x * offsetY + axes[2].x * offsetZ,
+            y: position.y + axes[0].y * offsetX + axes[1].y * offsetY + axes[2].y * offsetZ,
+            z: position.z + axes[0].z * offsetX + axes[1].z * offsetY + axes[2].z * offsetZ
         };
     }
 
@@ -62,7 +66,7 @@ export class Collider {
     }
 
     getAABB(position, scale = { x: 1, y: 1, z: 1 }, rotation = null) {
-        const c = this.getWorldCenter(position);
+        const c = this.getWorldCenter(position, scale, rotation);
         const he = this.getHalfExtents(scale, rotation);
         return {
             min: { x: c.x - he.x, y: c.y - he.y, z: c.z - he.z },

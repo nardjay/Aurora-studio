@@ -5,7 +5,7 @@
  */
 
 import { RigidBody } from './RigidBody.js';
-import { Collider, colliderAxes } from './Collider.js?v=studio2';
+import { Collider, colliderAxes } from './Collider.js?v=studio3';
 
 function clamp(v, min, max) {
     return Math.min(max, Math.max(min, v));
@@ -27,6 +27,55 @@ const cross = (a, b) => ({
     z: a.x * b.y - a.y * b.x
 });
 const scaled = (v, n) => ({ x: v.x * n, y: v.y * n, z: v.z * n });
+
+function quaternionAxis(vector, quaternion) {
+    if (!quaternion) return vector;
+    const { x, y, z, w } = quaternion;
+    const tx = 2 * (y * vector.z - z * vector.y);
+    const ty = 2 * (z * vector.x - x * vector.z);
+    const tz = 2 * (x * vector.y - y * vector.x);
+    return {
+        x: vector.x + w * tx + y * tz - z * ty,
+        y: vector.y + w * ty + z * tx - x * tz,
+        z: vector.z + w * tz + x * ty - y * tx
+    };
+}
+
+function waterFrame(surface) {
+    const water = surface.water || {};
+    const obj = surface.object3D;
+    if (obj) {
+        for (let parent = obj; parent; parent = parent.parent) if (parent.visible === false) return null;
+        const position = obj.getWorldPosition && obj.position?.clone
+            ? obj.getWorldPosition(obj.position.clone())
+            : obj.position || { x: 0, y: 0, z: 0 };
+        const scale = obj.getWorldScale && obj.scale?.clone
+            ? obj.getWorldScale(obj.scale.clone())
+            : obj.scale || { x: 1, y: 1, z: 1 };
+        let axes;
+        if (obj.getWorldQuaternion && obj.quaternion?.clone) {
+            const rotation = obj.getWorldQuaternion(obj.quaternion.clone());
+            axes = [
+                quaternionAxis({ x: 1, y: 0, z: 0 }, rotation),
+                quaternionAxis({ x: 0, y: 1, z: 0 }, rotation),
+                quaternionAxis({ x: 0, y: 0, z: 1 }, rotation)
+            ];
+        } else {
+            axes = colliderAxes(obj.rotation);
+        }
+        return {
+            id: surface.id,
+            water,
+            center: { x: position.x, y: position.y, z: position.z },
+            axisX: axes[0],
+            axisY: axes[1],
+            normal: axes[2],
+            halfWidth: Math.abs(scale.x ?? 1) * 0.5,
+            halfDepth: Math.abs(scale.y ?? 1) * 0.5
+        };
+    }
+    return surface;
+}
 
 function sphereVsOrientedBox(sphereCenter, radius, boxCenter, half, axes) {
     const delta = subtract(sphereCenter, boxCenter);
@@ -121,8 +170,8 @@ function detectCollision(entryA, entryB) {
     const scaleA = entryA.scale;
     const scaleB = entryB.scale;
 
-    const cA = a.getWorldCenter(posA);
-    const cB = b.getWorldCenter(posB);
+    const cA = a.getWorldCenter(posA, scaleA, (entryA.rotation || entryA.object3D?.rotation));
+    const cB = b.getWorldCenter(posB, scaleB, (entryB.rotation || entryB.object3D?.rotation));
     const heA = a.getHalfExtents(scaleA, (entryA.rotation || entryA.object3D?.rotation));
     const heB = b.getHalfExtents(scaleB, (entryB.rotation || entryB.object3D?.rotation));
     const axesA = colliderAxes((entryA.rotation || entryA.object3D?.rotation));
@@ -253,11 +302,14 @@ export class PhysicsWorld {
         this.bodies = new Map(); // id -> { id, body, collider, scale, object3D }
         this.activePairs = new Set();
         this.contacts = new Map();
+        this.waterSurfaces = [];
+        this.waterContacts = new Map();
         this.collisionListeners = new Set();
         this.fixedTimeStep = 1 / 60;
         this.maxSubSteps = 4;
         this._accumulator = 0;
         this.solverIterations = 4;
+        this.lastBroadphaseChecks = 0;
     }
 
     addBody(id, bodyOptions = {}, colliderOptions = {}, object3D = null, scale = { x: 1, y: 1, z: 1 }) {
@@ -285,6 +337,7 @@ export class PhysicsWorld {
     removeBody(id) {
         this.bodies.delete(id);
         this.contacts.delete(id);
+        this.waterContacts.delete(id);
         for (const pair of Array.from(this.activePairs)) {
             if (pair.startsWith(`${id}|`) || pair.endsWith(`|${id}`)) {
                 this.activePairs.delete(pair);
@@ -311,7 +364,40 @@ export class PhysicsWorld {
         this.bodies.clear();
         this.activePairs.clear();
         this.contacts.clear();
+        this.waterSurfaces = [];
+        this.waterContacts.clear();
         this._accumulator = 0;
+    }
+
+    setWaterSurfaces(surfaces = []) {
+        this.waterSurfaces = Array.isArray(surfaces) ? surfaces.filter(surface => surface && surface.id) : [];
+        this.waterContacts.clear();
+    }
+
+    addWaterSurface(surface) {
+        if (!surface?.id) return false;
+        this.waterSurfaces = this.waterSurfaces.filter(existing => existing.id !== surface.id);
+        this.waterSurfaces.push(surface);
+        return true;
+    }
+
+    removeWaterSurface(id) {
+        const length = this.waterSurfaces.length;
+        this.waterSurfaces = this.waterSurfaces.filter(surface => surface.id !== id);
+        for (const [bodyId, contacts] of this.waterContacts) {
+            const remaining = contacts.filter(contact => contact.waterId !== id);
+            if (remaining.length) this.waterContacts.set(bodyId, remaining);
+            else this.waterContacts.delete(bodyId);
+        }
+        return this.waterSurfaces.length !== length;
+    }
+
+    isInWater(id) {
+        return (this.waterContacts.get(id) || []).length > 0;
+    }
+
+    getWaterContacts(id) {
+        return (this.waterContacts.get(id) || []).map(contact => ({ ...contact }));
     }
 
     onCollision(callback) {
@@ -360,26 +446,27 @@ export class PhysicsWorld {
     _fixedStep(dt) {
         const list = Array.from(this.bodies.values());
 
-        // Sync kinematic / scripted positions from Object3D before step
+        // Sync kinematic / scripted transforms before applying water forces or integrating.
         for (const entry of list) {
-            if (entry.object3D) {
-                const obj = entry.object3D;
-                const position = obj.getWorldPosition ? obj.getWorldPosition(obj.position.clone()) : obj.position;
-                if (entry.body.type !== 'dynamic') {
-                    entry.body.position.x = position.x;
-                    entry.body.position.y = position.y;
-                    entry.body.position.z = position.z;
-                }
-                const scale = obj.getWorldScale ? obj.getWorldScale(obj.scale.clone()) : obj.scale;
-                entry.scale.x = scale.x;
-                entry.scale.y = scale.y;
-                entry.scale.z = scale.z;
-                if (obj.getWorldQuaternion) {
-                    entry.rotation = obj.rotation.clone().setFromQuaternion(obj.getWorldQuaternion(obj.quaternion.clone()));
-                }
+            if (!entry.object3D) continue;
+            const obj = entry.object3D;
+            const position = obj.getWorldPosition ? obj.getWorldPosition(obj.position.clone()) : obj.position;
+            if (entry.body.type !== 'dynamic') {
+                entry.body.position.x = position.x;
+                entry.body.position.y = position.y;
+                entry.body.position.z = position.z;
             }
-            entry.body.integrate(dt, this.gravity);
+            const scale = obj.getWorldScale ? obj.getWorldScale(obj.scale.clone()) : obj.scale;
+            entry.scale.x = scale.x;
+            entry.scale.y = scale.y;
+            entry.scale.z = scale.z;
+            if (obj.getWorldQuaternion) {
+                entry.rotation = obj.rotation.clone().setFromQuaternion(obj.getWorldQuaternion(obj.quaternion.clone()));
+            }
         }
+
+        this._applyWaterForces(list, dt);
+        for (const entry of list) entry.body.integrate(dt, this.gravity);
 
         // Compute AABBs once per step
         const aabbs = list.map((e) => e.collider.getAABB(e.body.position, e.scale, (e.rotation || e.object3D?.rotation)));
@@ -390,16 +477,21 @@ export class PhysicsWorld {
             this.contacts.get(id).push({ otherId, normal });
         };
 
+        this.lastBroadphaseChecks = 0;
         for (let iter = 0; iter < this.solverIterations; iter++) {
-            // Sweep along X. Only dynamic bodies need to initiate a pair.
-            const order = list.map((_, i) => i).sort((a, b) => aabbs[a].min.x - aabbs[b].min.x);
-            const rank = new Map(order.map((index, position) => [index, position]));
-            for (const i of order) {
-                if (list[i].body.invMass === 0) continue;
-                for (const j of order) {
+            // Sweep and prune forward from each body's minimum X instead of rescanning
+            // every earlier body. Sparse, spread-out scenes stay close to O(N log N).
+            const order = list.map((_, i) => i).sort((a, b) =>
+                aabbs[a].min.x - aabbs[b].min.x || a - b);
+            for (let left = 0; left < order.length; left++) {
+                const i = order[left];
+                for (let right = left + 1; right < order.length; right++) {
+                    const j = order[right];
+                    this.lastBroadphaseChecks++;
                     if (aabbs[j].min.x > aabbs[i].max.x) break;
-                    if (i === j || (list[j].body.invMass !== 0 && rank.get(j) < rank.get(i))) continue;
-                    // Keep collision event ordering consistent with body insertion order.
+                    if (list[i].body.invMass === 0 && list[j].body.invMass === 0) continue;
+
+                    // Keep collider orientation and event IDs stable by insertion order.
                     const ai = Math.min(i, j), bi = Math.max(i, j);
                     const entryA = list[ai], entryB = list[bi];
                     if (entryA.collisionEnabled === false || entryB.collisionEnabled === false) continue;
@@ -447,6 +539,61 @@ export class PhysicsWorld {
                     Object.assign(obj.position, entry.body.position);
                 }
             }
+        }
+    }
+
+    _applyWaterForces(list, dt) {
+        this.waterContacts.clear();
+        if (this.waterSurfaces.length === 0) return;
+        const surfaces = this.waterSurfaces.map(waterFrame);
+
+        for (const entry of list) {
+            const rotation = entry.rotation || entry.object3D?.rotation;
+            const center = entry.collider.getWorldCenter(entry.body.position, entry.scale, rotation);
+            const localHalf = entry.collider.getHalfExtents(entry.scale);
+            const bodyAxes = colliderAxes(rotation);
+            const projectedRadius = axis =>
+                localHalf.x * Math.abs(dot(bodyAxes[0], axis)) +
+                localHalf.y * Math.abs(dot(bodyAxes[1], axis)) +
+                localHalf.z * Math.abs(dot(bodyAxes[2], axis));
+            const contacts = [];
+
+            for (const surface of surfaces) {
+                if (!surface?.center || !surface.normal || !surface.axisX || !surface.axisY) continue;
+                const relative = subtract(center, surface.center);
+                const normalDistance = dot(relative, surface.normal);
+                const normalRadius = projectedRadius(surface.normal);
+                if (normalRadius <= 1e-8) continue;
+                const localX = dot(relative, surface.axisX);
+                const localY = dot(relative, surface.axisY);
+                const radiusX = projectedRadius(surface.axisX);
+                const radiusY = projectedRadius(surface.axisY);
+                if (Math.abs(localX) > surface.halfWidth + radiusX || Math.abs(localY) > surface.halfDepth + radiusY) continue;
+
+                const submersion = clamp((normalRadius - normalDistance) / (2 * normalRadius), 0, 1);
+                if (submersion <= 0) continue;
+                contacts.push({ waterId: surface.id, submersion });
+
+                if (entry.body.invMass <= 0) continue;
+                const water = surface.water || {};
+                const nonNegative = (value, fallback) => {
+                    const number = Number(value);
+                    return Number.isFinite(number) ? Math.max(0, number) : fallback;
+                };
+                const density = nonNegative(water.density ?? 1, 1);
+                const buoyancy = nonNegative(water.buoyancy ?? 1.35, 1.35);
+                const drag = nonNegative(water.drag ?? 1.6, 1.6);
+                const gravityAlongNormal = dot(this.gravity, surface.normal);
+                if (entry.body.useGravity && gravityAlongNormal < 0) {
+                    const lift = entry.body.mass * -gravityAlongNormal * density * buoyancy * submersion;
+                    entry.body.applyForce(surface.normal.x * lift, surface.normal.y * lift, surface.normal.z * lift);
+                }
+                const dragFactor = Math.max(0, 1 - drag * submersion * dt);
+                entry.body.velocity.x *= dragFactor;
+                entry.body.velocity.y *= dragFactor;
+                entry.body.velocity.z *= dragFactor;
+            }
+            if (contacts.length) this.waterContacts.set(entry.id, contacts);
         }
     }
 

@@ -184,17 +184,24 @@ export class ServiceExplorer {
         this.engine.recordUndoSnapshot('Add ' + entity.name);
     }
 
-    addUI(type, parentId) {
+    addUI(type, parentId, overrides = {}) {
         const s = this.engine.sceneManager.settings;
         s.uiElements ||= [];
-        const element = { id: generateId('ui'), parentId, type, name: type, text: type === 'Button' ? 'Button' : type === 'Label' ? 'Label' : '',
+        const element = {
+            parentId, type, name: type,
+            text: type === 'Button' ? 'Button' : type === 'Label' ? 'Label' : '',
             x: 20, y: 20, width: 160, height: 42, color: '#39445b', textColor: '#ffffff', visible: true,
-            anchor: 'Top Left', fontSize: 14, radius: 6, align: 'Center', opacity: 1, value: type === 'ProgressBar' ? 0.65 : 0 };
+            anchor: 'Top Left', fontSize: 14, radius: 6, align: 'Center', opacity: 1,
+            value: type === 'ProgressBar' ? 0.65 : 0,
+            ...overrides,
+            id: generateId('ui'), parentId, type
+        };
         s.uiElements.push(element);
         this.expanded.add(parentId ? 'ui:' + parentId : 'ui');
         this.editor.selectService('ui:' + element.id);
         this.renderOverlay();
-        this.engine.recordUndoSnapshot('Add UI ' + type);
+        this.engine.recordUndoSnapshot('Add UI ' + element.name);
+        return element;
     }
 
     async deleteAnimation(id) {

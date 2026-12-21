@@ -97,6 +97,14 @@ export class GameRuntime {
                 }
             }
 
+            this.engine.physics.setWaterSurfaces?.(entities
+                .filter(entity => entity.type === 'water' && entity.water)
+                .map(entity => ({
+                    id: entity.id,
+                    object3D: this.engine.sceneManager.getObject3D(entity.id),
+                    water: entity.water
+                })));
+
             if (this._collisionUnsub) this._collisionUnsub();
             this._collisionUnsub = this.engine.physics.onCollision((event) => {
                 this.engine.scriptManager.dispatchCollision(event);
@@ -117,67 +125,103 @@ export class GameRuntime {
             this.engine.logger.info('Game runtime started.');
         } catch (error) {
             this.engine.logger?.error(`Game runtime failed to start: ${error.message}`, error);
-            this.stop();
+            try {
+                this.stop();
+            } catch (cleanupError) {
+                this.engine.logger?.error(`Game runtime rollback also failed: ${cleanupError.message}`, cleanupError);
+            }
             throw error;
         }
     }
 
     pause() {
         if (this.state !== 'playing') return;
-        this.state = 'paused';
-        this.engine.audio.pauseAll();
-        this.engine.input.setActive(false);
-        this.playCamera?.stop();
-        this.engine.events.emit('runtime:state', this.state);
-        this.engine.logger.info('Game runtime paused.');
+        try {
+            this.engine.audio.pauseAll();
+            this.engine.input.setActive(false);
+            this.playCamera?.stop();
+            this.state = 'paused';
+            this.engine.events.emit('runtime:state', this.state);
+            this.engine.logger.info('Game runtime paused.');
+        } catch (error) {
+            this.state = 'playing';
+            try { this.engine.audio.resumeAll(); } catch {}
+            try { this.engine.input.setActive(true); } catch {}
+            try { this.engine.events.emit('runtime:state', this.state); } catch {}
+            this.engine.logger?.error(`Game runtime failed to pause: ${error.message}`, error);
+            throw error;
+        }
     }
 
     resume() {
         if (this.state !== 'paused') return;
-        this.state = 'playing';
-        this.engine.audio.resumeAll();
-        this.engine.input.setActive(true);
-        this.engine.events.emit('runtime:state', this.state);
-        this.engine.logger.info('Game runtime resumed.');
+        try {
+            this.engine.audio.resumeAll();
+            this.engine.input.setActive(true);
+            this.state = 'playing';
+            this.engine.events.emit('runtime:state', this.state);
+            this.engine.logger.info('Game runtime resumed.');
+        } catch (error) {
+            this.state = 'paused';
+            try { this.engine.audio.pauseAll(); } catch {}
+            try { this.engine.input.setActive(false); } catch {}
+            try { this.engine.events.emit('runtime:state', this.state); } catch {}
+            this.engine.logger?.error(`Game runtime failed to resume: ${error.message}`, error);
+            throw error;
+        }
     }
 
     stop() {
         if (this.state === 'stopped') return;
         this.state = 'stopped';
-        this.engine.scriptManager.stopAll();
-        this.engine.audio.stopAll();
-        this.engine.animationManager.stop();
-        this.engine.physics.clear();
-        if (this._collisionUnsub) {
-            this._collisionUnsub();
-            this._collisionUnsub = null;
-        }
-        this.engine.input.setActive(false);
-
-        this.playCamera?.stop();
-
-        // Restore exact editor scene snapshot
-        if (this._editorSnapshot) {
+        let firstError = null;
+        const attempt = action => {
             try {
-                const data = JSON.parse(this._editorSnapshot);
-                this.engine.sceneManager.loadSceneData(data);
-            } catch (err) {
-                this.engine.logger.error(`Failed to restore editor state: ${err.message}`);
+                action();
+            } catch (error) {
+                firstError ||= error;
             }
-            this._editorSnapshot = null;
+        };
+
+        // Keep cleaning up after individual subsystem failures so stop is best-effort and repeat-safe.
+        attempt(() => this.engine.scriptManager.stopAll());
+        attempt(() => this.engine.audio.stopAll());
+        attempt(() => this.engine.animationManager.stop());
+        attempt(() => this.engine.physics.clear());
+        if (this._collisionUnsub) {
+            const unsubscribe = this._collisionUnsub;
+            this._collisionUnsub = null;
+            attempt(() => unsubscribe());
+        }
+        attempt(() => this.engine.input.setActive(false));
+        attempt(() => this.playCamera?.stop());
+
+        // Restore exact editor scene snapshot, even if another subsystem failed to stop.
+        const editorSnapshot = this._editorSnapshot;
+        this._editorSnapshot = null;
+        if (editorSnapshot) {
+            attempt(() => this.engine.sceneManager.loadSceneData(JSON.parse(editorSnapshot)));
         }
 
-        if (this._cameraSnapshot && this.engine.editorCamera) {
-            const camera = this.engine.editorCamera;
-            camera.active.position.copy(this._cameraSnapshot.position);
-            camera.controls.target.copy(this._cameraSnapshot.target);
-            camera.controls.update();
-        }
+        const cameraSnapshot = this._cameraSnapshot;
         this._cameraSnapshot = null;
+        if (cameraSnapshot && this.engine.editorCamera) {
+            const camera = this.engine.editorCamera;
+            attempt(() => camera.active.position.copy(cameraSnapshot.position));
+            attempt(() => camera.controls.target.copy(cameraSnapshot.target));
+            attempt(() => camera.controls.update());
+        }
         this.followTarget = null;
         this.elapsedTime = 0;
-        this.engine.events.emit('runtime:state', this.state);
-        this.engine.logger.info('Game runtime stopped; editor state restored.');
+        attempt(() => this.engine.events.emit('runtime:state', this.state));
+        attempt(() => this.engine.logger.info('Game runtime stopped; editor state restored.'));
+
+        if (firstError) {
+            try {
+                this.engine.logger?.error(`Game runtime stopped with a cleanup error: ${firstError.message}`, firstError);
+            } catch {}
+            throw firstError;
+        }
     }
 
     async restart() {

@@ -113,7 +113,8 @@ export class TransformGizmo {
             const normalized = safeScaleFromDrag(object.scale, object.scale);
             if (object.scale.x !== normalized.x || object.scale.y !== normalized.y || object.scale.z !== normalized.z) {
                 object.scale.set(normalized.x, normalized.y, normalized.z);
-                this.engine.sceneManager.syncEntityFromObject3D(id);
+                const fields = this.engine.sceneManager.syncEntityFromObject3D(id);
+                if (fields?.length) this.engine.events.emit('entity:transformed', { id, fields });
             }
         }
     }
@@ -282,8 +283,10 @@ export class TransformGizmo {
             const worldDelta = this._scaleAnchorDirection.clone().multiplyScalar(delta);
             for (const item of this._dragStart.objects) shiftObjectByWorldDelta(item.object, worldDelta);
         }
-        for (const item of this._dragStart.objects) this.engine.sceneManager.syncEntityFromObject3D(item.id);
-        this.engine.events.emit('entity:transformed', this.selectedId);
+        for (const item of this._dragStart.objects) {
+            const fields = this.engine.sceneManager.syncEntityFromObject3D(item.id);
+            if (fields?.length) this.engine.events.emit('entity:transformed', { id: item.id, fields });
+        }
     }
 
     _onObjectChange() {
@@ -312,19 +315,19 @@ export class TransformGizmo {
         }
         const target = this.targets[0];
         if (target) {
-            this.engine.sceneManager.syncEntityFromObject3D(target.id);
-            this.engine.events.emit('entity:transformed', target.id);
+            const fields = this.engine.sceneManager.syncEntityFromObject3D(target.id);
+            if (fields?.length) this.engine.events.emit('entity:transformed', { id: target.id, fields });
         }
     }
 
     _endDrag() {
         this.engine.editorCamera.controls.enabled = this._cameraWasEnabled;
         if (this.multiSelection) this._applyMultiDelta();
-        else if (this.targets[0]) this.engine.sceneManager.syncEntityFromObject3D(this.targets[0].id);
-        if (this.selectedId) {
-            this.engine.events.emit('entity:transformed', this.selectedId);
-            this.engine.recordUndoSnapshot(this.multiSelection ? 'Transform Selection' : 'Transform Object');
+        else if (this.targets[0]) {
+            const fields = this.engine.sceneManager.syncEntityFromObject3D(this.targets[0].id);
+            if (fields?.length) this.engine.events.emit('entity:transformed', { id: this.targets[0].id, fields });
         }
+        if (this.selectedId) this.engine.recordUndoSnapshot(this.multiSelection ? 'Transform Selection' : 'Transform Object');
         this._dragStart = null;
         this._clearScaleAnchor();
     }

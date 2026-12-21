@@ -58,7 +58,7 @@ export class InspectorPanel {
                         <label><input id="insp-visible" type="checkbox" ${entity.visible ? 'checked' : ''} /> Visible</label>
                         <label><input id="insp-locked" type="checkbox" ${entity.locked ? 'checked' : ''} /> Locked</label>
                     </div>
-                    ${['cube','box','sphere','cylinder','plane','cone','torus','capsule','model'].includes(entity.type) ? `
+                    ${['cube','box','sphere','cylinder','plane','cone','torus','capsule','water','model'].includes(entity.type) ? `
                     <div class="insp-checks">
                         <label><input id="insp-cast" type="checkbox" ${entity.castShadow ? 'checked' : ''} /> Cast Shadow</label>
                         <label><input id="insp-recv" type="checkbox" ${entity.receiveShadow ? 'checked' : ''} /> Receive Shadow</label>
@@ -83,8 +83,9 @@ export class InspectorPanel {
                 ${entity.material ? this._renderMaterialSection(entity.material, textures) : ''}
                 ${entity.light ? this._renderLightSection(entity.light) : ''}
                 ${entity.camera ? this._renderCameraSection(entity.camera) : ''}
-                ${entity.physics ? this._renderPhysicsSection(entity.physics) : ''}
-                ${entity.audio ? this._renderAudioSection(entity.audio, audioAssets) : ''}
+                    ${entity.water ? this._renderWaterSection(entity.water) : ''}
+                    ${entity.physics ? this._renderPhysicsSection(entity.physics) : ''}
+                    ${entity.audio ? this._renderAudioSection(entity.audio, audioAssets) : ''}
                 ${this._renderScriptsSection(entity.scripts || [], allScripts)}
 
                 <section class="insp-section insp-actions">
@@ -97,6 +98,25 @@ export class InspectorPanel {
         this._bindEntityEvents(entity);
         this._mountSearch();
         this._mountMaterialPreview(entity);
+    }
+
+    syncTransformFields(entityId, fields = []) {
+        const selectedId = this.editor.selectedIds.at(-1);
+        if (selectedId !== entityId || !this.container.isConnected) return;
+        const entity = this.engine.sceneManager.getEntity(entityId);
+        if (!entity) return;
+        const prefixes = { position: 'pos', rotation: 'rot', scale: 'scl' };
+        for (const field of fields) {
+            const prefix = prefixes[field];
+            const value = entity[field];
+            if (!prefix || !Array.isArray(value)) continue;
+            ['x', 'y', 'z'].forEach((axis, index) => {
+                const input = this.container.querySelector(`#insp-${prefix}-${axis}`);
+                if (!input || document.activeElement === input) return;
+                const next = String(value[index]);
+                if (input.value !== next) input.value = next;
+            });
+        }
     }
 
     _mountSearch() {
@@ -250,6 +270,24 @@ export class InspectorPanel {
         `;
     }
 
+    _renderWaterSection(water) {
+        const w = water || {};
+        return `
+            <section class="insp-section">
+                <div class="insp-heading">Water Surface</div>
+                <div class="insp-row"><label>Color</label><input id="water-color" type="color" value="${escapeHtml(w.color || '#2589a8')}" /></div>
+                <div class="insp-row"><label>Opacity</label><input id="water-opacity" type="range" min="0.05" max="1" step="0.01" value="${w.opacity ?? 0.76}" /></div>
+                <div class="insp-row"><label>Wave Height</label><input id="water-wave-height" type="range" min="0" max="0.25" step="0.005" value="${w.waveHeight ?? 0.035}" /></div>
+                <div class="insp-row"><label>Wave Scale</label><input id="water-wave-scale" type="range" min="0.1" max="30" step="0.1" value="${w.waveScale ?? 4}" /></div>
+                <div class="insp-row"><label>Wave Speed</label><input id="water-wave-speed" type="range" min="0" max="8" step="0.1" value="${w.waveSpeed ?? 0.8}" /></div>
+                <div class="insp-heading">Water Physics</div>
+                <div class="insp-row"><label>Density</label><input id="water-density" type="number" min="0" max="5" step="0.05" value="${w.density ?? 1}" /></div>
+                <div class="insp-row"><label>Buoyancy</label><input id="water-buoyancy" type="number" min="0" max="5" step="0.05" value="${w.buoyancy ?? 1.35}" /></div>
+                <div class="insp-row"><label>Drag</label><input id="water-drag" type="number" min="0" max="20" step="0.1" value="${w.drag ?? 1.6}" /></div>
+            </section>
+        `;
+    }
+
     _renderPhysicsSection(phy) {
         const p = phy || {};
         const col = p.collider || {};
@@ -374,6 +412,14 @@ export class InspectorPanel {
                         <label><input id="scn-env" type="checkbox" ${s.environmentEnabled !== false ? 'checked' : ''} /> Environment IBL</label>
                         <label><input id="scn-shd" type="checkbox" ${s.shadowsEnabled !== false ? 'checked' : ''} /> Shadows</label>
                     </div>
+                    <div class="insp-row"><label>Graphics Quality</label>
+                        <select id="scn-quality">
+                            <option value="performance" ${s.graphicsQuality === 'performance' ? 'selected' : ''}>Performance</option>
+                            <option value="balanced" ${s.graphicsQuality === 'balanced' ? 'selected' : ''}>Balanced</option>
+                            <option value="high" ${(s.graphicsQuality || 'high') === 'high' ? 'selected' : ''}>High</option>
+                            <option value="ultra" ${s.graphicsQuality === 'ultra' ? 'selected' : ''}>Ultra</option>
+                        </select>
+                    </div>
                 </section>
             </div>
         `;
@@ -403,6 +449,10 @@ export class InspectorPanel {
         this.container.querySelector('#scn-shd')?.addEventListener('change', (e) => {
             s.shadowsEnabled = e.target.checked;
             this.engine.renderer.setShadowsEnabled(s.shadowsEnabled);
+        });
+        this.container.querySelector('#scn-quality')?.addEventListener('change', (e) => {
+            s.graphicsQuality = this.engine.renderer.setGraphicsQuality(e.target.value, this.engine.scene);
+            this.engine.recordUndoSnapshot('Change Graphics Quality');
         });
         this.container.querySelectorAll('.inspector-body input').forEach(input => input.addEventListener('change', () => this.engine.recordUndoSnapshot('Edit Scene Settings')));
     }
@@ -513,6 +563,34 @@ export class InspectorPanel {
         });
         matSection?.querySelectorAll('.mat-swatch').forEach((btn) => {
             btn.addEventListener('click', () => applyMaterialPatch({ color: btn.dataset.color }));
+        });
+
+        // Water surface appearance and buoyancy settings
+        const updateWater = () => {
+            const water = sm.getEntity(id)?.water;
+            if (!water) return;
+            const value = (selector, fallback) => {
+                const number = Number(q(selector)?.value);
+                return Number.isFinite(number) ? number : fallback;
+            };
+            sm.updateEntity(id, { water: {
+                color: q('#water-color')?.value || water.color,
+                opacity: value('#water-opacity', water.opacity),
+                waveHeight: value('#water-wave-height', water.waveHeight),
+                waveScale: value('#water-wave-scale', water.waveScale),
+                waveSpeed: value('#water-wave-speed', water.waveSpeed),
+                density: value('#water-density', water.density),
+                buoyancy: value('#water-buoyancy', water.buoyancy),
+                drag: value('#water-drag', water.drag)
+            } });
+        };
+        ['#water-color','#water-opacity','#water-wave-height','#water-wave-scale','#water-wave-speed',
+            '#water-density','#water-buoyancy','#water-drag'].forEach(selector => {
+            q(selector)?.addEventListener('input', updateWater);
+            q(selector)?.addEventListener('change', () => {
+                updateWater();
+                this.engine.recordUndoSnapshot('Edit Water');
+            });
         });
 
         // Light

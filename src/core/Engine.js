@@ -1,4 +1,4 @@
-import { RuntimeBatcher } from '../rendering/RuntimeBatcher.js?v=perf17';
+import { RuntimeBatcher } from '../rendering/RuntimeBatcher.js?v=static-batch1';
 import { FrameProfiler } from '../rendering/FrameProfiler.js';
 /**
  * Engine.js - Core engine orchestrator tying together rendering, physics, audio, scripting, storage, and runtime.
@@ -6,21 +6,21 @@ import { FrameProfiler } from '../rendering/FrameProfiler.js';
 
 import * as THREE from '../../vendor/three/three.module.min.js';
 import { EventSystem } from './EventSystem.js';
-import { ResourceManager } from './ResourceManager.js';
+import { ResourceManager } from './ResourceManager.js?v=shared-materials1';
 import { UndoManager } from './UndoManager.js';
-import { SceneManager } from './SceneManager.js?v=entity-validation1';
-import { ProjectManager } from './ProjectManager.js?v=pizza-tycoon1';
-import { Renderer } from '../rendering/Renderer.js';
+import { SceneManager } from './SceneManager.js?v=dirty-properties1';
+import { ProjectManager } from './ProjectManager.js?v=heavy-scale1';
+import { Renderer } from '../rendering/Renderer.js?v=graphics-quality1';
 import { EditorCamera } from '../rendering/Camera.js?v=nav26';
 import { LightingSystem } from '../rendering/Lighting.js?v=lighting10';
-import { PhysicsWorld } from '../physics/PhysicsWorld.js?v=friction-fix1';
-import { ScriptManager } from '../scripting/ScriptManager.js?v=collision-toggle1';
+import { PhysicsWorld } from '../physics/PhysicsWorld.js?v=heavy-physics1';
+import { ScriptManager } from '../scripting/ScriptManager.js?v=script-templates1';
 import { AnimationManager } from '../animation/AnimationManager.js';
 import { AudioManager } from '../audio/AudioManager.js';
 import { InputManager } from '../runtime/InputManager.js?v=input-target-fix1';
-import { GameRuntime } from '../runtime/GameRuntime.js?v=runtime-rollback1';
+import { GameRuntime } from '../runtime/GameRuntime.js?v=water-runtime1';
 import { ProjectStorage } from '../storage/ProjectStorage.js?v=toolbox27';
-import { ExportManager } from '../storage/ExportManager.js?v=toolbox27';
+import { ExportManager } from '../storage/ExportManager.js?v=standalone-quality1';
 import { logger } from '../utils/Logger.js';
 
 export class Engine {
@@ -57,7 +57,7 @@ export class Engine {
         );
         this.exportManager = new ExportManager(this);
         this.runtime = new GameRuntime(this);
-        this.batcher = new RuntimeBatcher(this.scene, this.sceneManager, this.events);
+        this.batcher = new RuntimeBatcher(this.scene, this.sceneManager, this.events, this.animationManager);
         this.profiler = new FrameProfiler();
 
         // Bind asset resolvers
@@ -85,6 +85,7 @@ export class Engine {
                 this.lighting.setSkyFill(sceneData.settings.skyFill ?? 0.4);
                 this.lighting.setEnvironmentEnabled(sceneData.settings.environmentEnabled !== false);
                 this.renderer.setShadowsEnabled(sceneData.settings.shadowsEnabled !== false);
+                this.renderer.setGraphicsQuality(sceneData.settings.graphicsQuality || 'high', this.scene);
             }
         });
 
@@ -158,6 +159,7 @@ export class Engine {
             const updateStart = performance.now();
             const dt = Math.min(0.05, Math.max(0.001, frameMs / 1000));
             this._lastTime = now;
+            this.sceneManager.updateWater(dt);
 
             if (this.runtime.isPlaying) {
                 this.runtime.update(dt);
@@ -179,7 +181,15 @@ export class Engine {
             this._statsTimer += dt;
             if (this._statsTimer >= 0.35) {
                 this._statsTimer = 0;
-                this.events.emit('stats:updated', { ...this.renderer.getStats(this.sceneManager.entities.size), ...this.batcher.getStats(), profile: this.profiler.snapshot() });
+                this.events.emit('stats:updated', {
+                    ...this.renderer.getStats(this.sceneManager.entities.size),
+                    ...this.batcher.getStats(),
+                    physicsBodies: this.physics.bodies.size,
+                    broadphaseChecks: this.physics.lastBroadphaseChecks,
+                    scriptInstances: this.scriptManager.instances.length,
+                    waterSurfaces: this.physics.waterSurfaces.length,
+                    profile: this.profiler.snapshot()
+                });
             }
         };
         this._rafId = requestAnimationFrame(tick);

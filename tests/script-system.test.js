@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { ScriptManager } from '../src/scripting/ScriptManager.js';
 import { createScriptContext } from '../src/scripting/ScriptAPI.js';
 import { ScriptMessageBus } from '../src/scripting/ScriptMessageBus.js';
+import { EventSystem } from '../src/core/EventSystem.js';
 
-const entities = new Map([['player', { id: 'player', name: 'Player', visible: true }]]);
+const entities = new Map([['player', { id: 'player', name: 'Player', visible: true, water: { density: 1 } }]]);
 const objects = new Map([['player', {
     name: 'Player', visible: true,
     scale: { x: 1, y: 1, z: 1, set(x, y, z) { this.x = x; this.y = y; this.z = z; } }
@@ -49,12 +50,18 @@ const deps = {
     audio: { playAsset() {}, stop() {}, playTone() {} },
     physics: {
         getBody: () => null, getContacts: () => [], isGrounded: () => false,
+        isInWater: id => id === 'player', getWaterContacts: id => id === 'player' ? [{ waterId: 'pond', submersion: 0.5 }] : [],
         addBody() {}, removeBody() {}
     }
 };
 
 const context = createScriptContext({ entityId: 'player', ...deps });
 assert.equal(context.getName(), 'Player');
+assert.deepEqual(context.getComponent('water'), { density: 1 });
+assert.equal(context.isInWater(), true);
+assert.deepEqual(context.getWaterContacts(), [{ waterId: 'pond', submersion: 0.5 }]);
+assert.equal(context.physics.isInWater(), true);
+assert.deepEqual(context.physics.getWaterContacts(), [{ waterId: 'pond', submersion: 0.5 }]);
 assert.deepEqual([context.starterPlayer.walkSpeed, context.starterPlayer.sprintSpeed, context.starterPlayer.jumpPower], [4, 7, 6]);
 assert.equal(context.isVisible(), true);
 assert.equal(context.setVisible(false), true);
@@ -162,4 +169,94 @@ assert.deepEqual(busMessage, {
     info: { channel: 'door:unlock', senderId: 'sender' }
 }, 'scripts broadcast during startup to listeners that register later');
 messagingManager.stopAll();
-console.log('PASS script-system.test.js (runtime hooks and broadcast messaging)');
+
+const scopedEvents = new EventSystem();
+const scopedDeps = { ...deps, engine: { ...engine, events: scopedEvents } };
+const cleanupManager = new ScriptManager(engine.logger);
+const cleanupScriptId = cleanupManager.createScript('Cleanup.js', '').id;
+let timerCallbacks = 0;
+let customEventCallbacks = 0;
+cleanupManager.loader = {
+    async loadModuleFromSource() {
+        return {
+            onStart(api) {
+                api.setInterval(() => timerCallbacks++, 1);
+                api.setTimeout(() => timerCallbacks++, 1);
+                setInterval(() => timerCallbacks++, 1);
+                setTimeout(() => timerCallbacks++, 1);
+                api.on('test:signal', () => customEventCallbacks++);
+            },
+            onDestroy(api) {
+                api.setInterval(() => timerCallbacks++, 1);
+                api.on('test:destroyed', () => customEventCallbacks++);
+            }
+        };
+    },
+    cleanup() {}
+};
+await cleanupManager.startAll([{ id: 'player', scripts: [cleanupScriptId] }], scopedDeps);
+cleanupManager.stopAll();
+scopedEvents.emit('test:signal');
+scopedEvents.emit('test:destroyed');
+await new Promise(resolve => globalThis.setTimeout(resolve, 20));
+assert.equal(timerCallbacks, 0, 'stop clears active and onDestroy-created script timers');
+assert.equal(customEventCallbacks, 0, 'stop unsubscribes custom event listeners registered by scripts');
+
+// Collision dispatch is indexed by entity; stopping during a frame halts stale script updates.
+const indexedManager = new ScriptManager(engine.logger);
+const nearScript = indexedManager.createScript('Near.js', 'near').id;
+const farScript = indexedManager.createScript('Far.js', 'far').id;
+let nearCollisionCount = 0, farCollisionCount = 0;
+indexedManager.loader = {
+    async loadModuleFromSource(source) {
+        return { onCollision() { if (source === 'near') nearCollisionCount++; else farCollisionCount++; } };
+    },
+    cleanup() {}
+};
+await indexedManager.startAll([
+    { id: 'near-entity', scripts: [nearScript] },
+    { id: 'far-entity', scripts: [farScript] }
+], deps);
+indexedManager.dispatchCollision({ a: 'near-entity', b: 'wall' });
+assert.equal(nearCollisionCount, 1);
+assert.equal(farCollisionCount, 0, 'unrelated scripts are not scanned for each collision');
+indexedManager.stopAll();
+
+const mutatingManager = new ScriptManager(engine.logger);
+const stopDuringUpdateId = mutatingManager.createScript('Stop.js', 'stop').id;
+const staleUpdateId = mutatingManager.createScript('Stale.js', 'stale').id;
+let staleUpdates = 0;
+mutatingManager.loader = {
+    async loadModuleFromSource(source) {
+        return source === 'stop'
+            ? { onUpdate() { mutatingManager.stopAll(); } }
+            : { onUpdate() { staleUpdates++; } };
+    },
+    cleanup() {}
+};
+await mutatingManager.startAll([{ id: 'frame', scripts: [stopDuringUpdateId, staleUpdateId] }], deps);
+mutatingManager.updateAll(1 / 60);
+assert.equal(staleUpdates, 0, 'stop invalidates the frame snapshot and prevents stale hooks');
+
+const pendingManager = new ScriptManager(engine.logger);
+const pendingId = pendingManager.createScript('Pending.js', 'pending').id;
+let finishLoad;
+pendingManager.loader = {
+    loadModuleFromSource: () => new Promise(resolve => { finishLoad = resolve; }),
+    cleanup() {}
+};
+const pendingStart = pendingManager.startAll([{ id: 'pending-entity', scripts: [pendingId] }], deps);
+await Promise.resolve();
+pendingManager.stopAll();
+finishLoad({ onUpdate() { staleUpdates++; } });
+await pendingStart;
+assert.equal(pendingManager.instances.length, 0, 'stop cancels scripts that are still loading');
+
+const manyScriptManager = new ScriptManager(engine.logger);
+let updatedScriptCount = 0;
+const tickScript = () => { updatedScriptCount++; };
+manyScriptManager.instances = Array.from({ length: 2500 }, () => ({ hooks: { onUpdate: tickScript }, api: {} }));
+manyScriptManager.updateAll(1 / 60);
+assert.equal(updatedScriptCount, 2500, 'large script sets update in one linear pass');
+
+console.log('PASS script-system.test.js (indexed collisions, scalable updates, and messaging)');
