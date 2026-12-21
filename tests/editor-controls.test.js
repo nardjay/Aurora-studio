@@ -109,6 +109,31 @@ anchoredGizmo._scaleSide = 1;
 anchoredGizmo.engine = { sceneManager: { syncEntityFromObject3D() {} }, events: { emit() {} } };
 anchoredGizmo._onObjectChange();
 assert.equal(anchorMesh.position.y, 1, 'Y-axis TransformControls scaling offsets the mesh upward by half its height delta');
+
+const planeGizmo = Object.create(TransformGizmo.prototype);
+const planeObject = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial());
+planeObject.position.set(3, 4, 5);
+const originalPlanePosition = new THREE.Vector3(8, 9, 10);
+planeGizmo.controls = {
+    mode: 'scale', axis: 'Y', object: planeObject,
+    pointStart: new THREE.Vector3(0, 2, 0),
+    _worldQuaternionInv: new THREE.Quaternion(),
+    worldPositionStart: planeObject.position.clone(),
+    _plane: { worldPosition: originalPlanePosition }
+};
+planeGizmo.multiSelection = false;
+planeGizmo.targets = [{ id: 'plane-test', object: planeObject }];
+planeGizmo.engine = { editorCamera: { controls: { enabled: true } } };
+planeGizmo._beginDrag();
+assert.deepEqual(planeGizmo.controls._plane.worldPosition.toArray(), [3, 4, 5],
+    'scale drag plane is frozen at pointer-down position to prevent anchor feedback');
+planeObject.position.y += 1;
+assert.deepEqual(planeGizmo.controls._plane.worldPosition.toArray(), [3, 4, 5],
+    'the drag plane stays fixed while the anchored scale correction adjusts object position');
+planeGizmo._clearScaleAnchor();
+assert.equal(planeGizmo.controls._plane.worldPosition, originalPlanePosition,
+    'the original TransformControls plane reference is restored at drag end');
+
 const multiGizmo = Object.create(TransformGizmo.prototype);
 const multiPivot = new THREE.Group();
 multiPivot.scale.set(2, 2, 2);

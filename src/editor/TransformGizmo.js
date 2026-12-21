@@ -65,6 +65,7 @@ export class TransformGizmo {
         this._scaleStartBounds = null;
         this._scaleAxis = null;
         this._scaleSide = 1;
+        this._scalePlaneWorldPosition = null;
         this._dragStart = null;
         this._cameraWasEnabled = true;
 
@@ -124,6 +125,10 @@ export class TransformGizmo {
     }
 
     _clearScaleAnchor() {
+        if (this._scalePlaneWorldPosition && this.controls?._plane) {
+            this.controls._plane.worldPosition = this._scalePlaneWorldPosition;
+        }
+        this._scalePlaneWorldPosition = null;
         this._scaleStart = null;
         this._scaleStartBounds = null;
         this._scaleAxis = null;
@@ -183,6 +188,13 @@ export class TransformGizmo {
             const axis = this._scaleAxis.toLowerCase();
             const startPoint = this.controls.pointStart.clone().applyQuaternion(this.controls._worldQuaternionInv);
             this._scaleSide = Math.sign(startPoint[axis]) || 1;
+            // Keep TransformControls' drag plane at pointer-down position. Our one-sided
+            // AABB correction changes object.position during the drag; if the plane follows
+            // that position, the next scale ratio feeds the correction back into the drag.
+            if (this.controls._plane && this.controls.worldPositionStart) {
+                this._scalePlaneWorldPosition = this.controls._plane.worldPosition;
+                this.controls._plane.worldPosition = this.controls.worldPositionStart.clone();
+            }
             this._scaleStartBounds = this.multiSelection
                 ? getSelectionWorldBounds(this.targets.map(target => target.object))
                 : getObjectWorldBounds(controlObject);
