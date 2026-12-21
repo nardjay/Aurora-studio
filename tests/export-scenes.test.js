@@ -7,7 +7,9 @@ import { ProjectManager } from '../src/core/ProjectManager.js';
 import { parseSceneJson } from '../src/editor/SceneTools.js';
 
 const scene = { id: 's1', name: 'Same', settings: {}, entities: [] };
-const scene2 = { ...scene, id: 's2', entities: [{ id: 'e1', type: 'cube', parentId: null }] };
+const scene2 = { ...scene, id: 's2', entities: [{ id: 'e1', type: 'model', parentId: null,
+    modelAssetId: 'asset1', material: { mapAssetId: 'asset1', normalMapAssetId: null },
+    audio: { assetId: 'asset1' } }] };
 const project = { id: 'p1', name: 'Test', activeSceneId: 's2', scenes: [scene, scene2],
     scripts: [{ id: 'a', name: 'Same.js', source: 'export default {};' },
         { id: 'b', name: 'Same.js', source: 'export default { onStart() {} };' }], animations: { clips: [] } };
@@ -20,6 +22,10 @@ assert.equal(imported.project.activeSceneId, 's2');
 assert.deepEqual(imported.project.scripts.map(s => s.source), project.scripts.map(s => s.source));
 assert.deepEqual([...new Uint8Array(imported.assets[0].data)], [1,2,3]);
 assert.notEqual(imported.project.id, project.id);
+assert.notEqual(imported.assets[0].id, 'asset1');
+assert.equal(imported.project.scenes[1].entities[0].modelAssetId, imported.assets[0].id);
+assert.equal(imported.project.scenes[1].entities[0].material.mapAssetId, imported.assets[0].id);
+assert.equal(imported.project.scenes[1].entities[0].audio.assetId, imported.assets[0].id);
 
 const originalFetch = globalThis.fetch;
 globalThis.fetch = async path => {
@@ -27,7 +33,7 @@ globalThis.fetch = async path => {
     return new Response(bytes);
 };
 try {
-    const game = await exporter.buildStandaloneGameZip(project, scene2, assets);
+    const game = await exporter.buildStandaloneGameZip({ ...project, name: '<script>alert(1)</script>' }, scene2, assets);
     const files = await readZip(game);
     for (const path of ['index.html','runtime.js','game-data.json','vendor/three.module.min.js',
         'runtime/PlayCameraController.js','ui-layout.js','physics/PhysicsWorld.js','serve.py']) assert.ok(files.has(path), path);
@@ -37,6 +43,9 @@ try {
     assert.ok(decode(files.get('serve.py')).includes('\nfrom pathlib'));
     assert.ok(decode(files.get('runtime/PlayCameraController.js')).includes('../vendor/three.module.min.js'));
     assert.equal(JSON.parse(decode(files.get('game-data.json'))).scene.id, 's2');
+    const exportedHtml = decode(files.get('index.html'));
+    assert.ok(exportedHtml.includes('&lt;script&gt;alert(1)&lt;/script&gt;'));
+    assert.ok(!exportedHtml.includes('<title><script>'));
 } finally { globalThis.fetch = originalFetch; }
 
 assert.throws(() => parseSceneJson('{"entities":[{"id":"a","type":"cube","parentId":"a"}]}'), /Circular/);

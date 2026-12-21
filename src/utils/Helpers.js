@@ -24,6 +24,25 @@ export function deepClone(value) {
     return out;
 }
 
+/** Remap asset IDs stored by entities when cloning/importing a project. */
+export function remapProjectAssetReferences(project, assetIds) {
+    for (const scene of project?.scenes || []) {
+        for (const entity of scene.entities || []) {
+            if (entity.modelAssetId && assetIds.has(entity.modelAssetId)) {
+                entity.modelAssetId = assetIds.get(entity.modelAssetId);
+            }
+            if (entity.audio?.assetId && assetIds.has(entity.audio.assetId)) {
+                entity.audio.assetId = assetIds.get(entity.audio.assetId);
+            }
+            for (const key of ['mapAssetId', 'normalMapAssetId', 'roughnessMapAssetId', 'metalnessMapAssetId']) {
+                const id = entity.material?.[key];
+                if (id && assetIds.has(id)) entity.material[key] = assetIds.get(id);
+            }
+        }
+    }
+    return project;
+}
+
 export function clamp(val, min, max) {
     return Math.min(max, Math.max(min, val));
 }

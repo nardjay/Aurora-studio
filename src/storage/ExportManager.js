@@ -3,7 +3,7 @@
  */
 
 import { createZip, readZip } from './ZipUtil.js';
-import { sanitizeFilename, downloadBlob, generateId, arrayBufferToBase64 } from '../utils/Helpers.js';
+import { sanitizeFilename, downloadBlob, generateId, arrayBufferToBase64, escapeHtml, remapProjectAssetReferences } from '../utils/Helpers.js';
 
 export class ExportManager {
     constructor(engine) {
@@ -158,20 +158,27 @@ export class ExportManager {
         };
 
         const assets = [];
+        const assetIds = new Map();
         for (const meta of manifest.assets || []) {
             const raw = files.get(meta.filePath);
             if (!raw) continue;
+            if (!meta.id || assetIds.has(meta.id)) {
+                throw new Error('ZIP archive contains a missing or duplicate asset id.');
+            }
+            const id = generateId('ast');
+            assetIds.set(meta.id, id);
             assets.push({
-                id: meta.id,
+                id,
                 projectId: newProjectId,
-                name: meta.name,
-                type: meta.type,
+                name: meta.name || 'Imported Asset',
+                type: meta.type || 'other',
                 folder: meta.folder || '/',
                 mimeType: meta.mimeType || 'application/octet-stream',
                 size: raw.byteLength,
                 data: raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength)
             });
         }
+        remapProjectAssetReferences(project, assetIds);
 
         return { project, assets };
     }
@@ -240,7 +247,7 @@ export class ExportManager {
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1.0" />
-<title>${project.name} - Aurora 3D Game</title>
+<title>${escapeHtml(project.name || 'Aurora 3D Game')} - Aurora 3D Game</title>
 <link rel="stylesheet" href="./style.css" />
 </head>
 <body>

@@ -114,68 +114,136 @@ export function createZip(entries) {
 }
 
 /**
- * Parse a ZIP archive ArrayBuffer or Uint8Array into Map<path, Uint8Array>.
- * Supports STORE (0) and DEFLATE (8 via browser DecompressionStream).
+ * Parse a ZIP archive into Map<path, Uint8Array>. ZIP64 and encrypted entries
+ * are intentionally unsupported. Limits protect the browser from hostile archives.
  */
-export async function readZip(buffer) {
+export async function readZip(buffer, options = {}) {
+    const limits = {
+        maxArchiveBytes: options.maxArchiveBytes ?? 256 * 1024 * 1024,
+        maxEntries: options.maxEntries ?? 10000,
+        maxEntryBytes: options.maxEntryBytes ?? 128 * 1024 * 1024,
+        maxTotalBytes: options.maxTotalBytes ?? 512 * 1024 * 1024
+    };
     const bytes = toUint8Array(buffer);
+    if (bytes.length > limits.maxArchiveBytes) throw new Error('ZIP archive exceeds the size limit.');
+    if (bytes.length < 22) throw new Error('Invalid ZIP archive: End of central directory not found.');
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    const decoder = new TextDecoder();
+    const decoder = new TextDecoder('utf-8', { fatal: true });
+    const hasRange = (offset, length) => Number.isSafeInteger(offset) && Number.isSafeInteger(length) &&
+        offset >= 0 && length >= 0 && offset + length <= bytes.length;
 
-    // Locate EOCD scanning backward from end
     let eocdOffset = -1;
     for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65558); i--) {
-        if (view.getUint32(i, true) === 0x06054b50) {
-            eocdOffset = i;
-            break;
-        }
+        if (view.getUint32(i, true) === 0x06054b50) { eocdOffset = i; break; }
     }
-    if (eocdOffset < 0) {
+    if (eocdOffset < 0 || !hasRange(eocdOffset, 22)) {
         throw new Error('Invalid ZIP archive: End of central directory not found.');
     }
-
+    const disk = view.getUint16(eocdOffset + 4, true);
+    const cdDisk = view.getUint16(eocdOffset + 6, true);
+    const diskEntries = view.getUint16(eocdOffset + 8, true);
     const totalEntries = view.getUint16(eocdOffset + 10, true);
+    const cdSize = view.getUint32(eocdOffset + 12, true);
     let cdOffset = view.getUint32(eocdOffset + 16, true);
+    const commentLength = view.getUint16(eocdOffset + 20, true);
+    if (disk !== 0 || cdDisk !== 0 || diskEntries !== totalEntries) {
+        throw new Error('Invalid ZIP archive: Multi-disk archives are not supported.');
+    }
+    if (totalEntries === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) {
+        throw new Error('Invalid ZIP archive: ZIP64 archives are not supported.');
+    }
+    if (totalEntries > limits.maxEntries) throw new Error('ZIP archive contains too many entries.');
+    if (!hasRange(eocdOffset, 22 + commentLength) || eocdOffset + 22 + commentLength !== bytes.length ||
+        !hasRange(cdOffset, cdSize) || cdOffset + cdSize > eocdOffset) {
+        throw new Error('Invalid ZIP archive: Central directory is out of bounds.');
+    }
+    const cdEnd = cdOffset + cdSize;
     const files = new Map();
+    let totalUncompressed = 0;
+
+    const inflate = async (compressed, expectedSize, name) => {
+        if (typeof DecompressionStream === 'undefined') {
+            throw new Error(`Unsupported ZIP compression (deflate) for entry: ${name}`);
+        }
+        const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+        const reader = stream.getReader();
+        const chunks = [];
+        let size = 0;
+        try {
+            while (true) {
+                const { value, done } = await reader.read();
+                if (done) break;
+                size += value.byteLength;
+                if (size > expectedSize || size > limits.maxEntryBytes) {
+                    await reader.cancel();
+                    throw new Error(`ZIP entry exceeds its declared size: ${name}`);
+                }
+                chunks.push(value);
+            }
+        } finally { reader.releaseLock(); }
+        if (size !== expectedSize) throw new Error(`Invalid ZIP archive: Incorrect uncompressed size for ${name}`);
+        const out = new Uint8Array(size);
+        let cursor = 0;
+        for (const chunk of chunks) { out.set(chunk, cursor); cursor += chunk.length; }
+        return out;
+    };
 
     for (let i = 0; i < totalEntries; i++) {
-        if (view.getUint32(cdOffset, true) !== 0x02014b50) {
+        if (!hasRange(cdOffset, 46) || view.getUint32(cdOffset, true) !== 0x02014b50) {
             throw new Error('Invalid ZIP archive: Corrupted central directory header.');
         }
+        const flags = view.getUint16(cdOffset + 8, true);
         const method = view.getUint16(cdOffset + 10, true);
+        const crc = view.getUint32(cdOffset + 16, true);
         const compressedSize = view.getUint32(cdOffset + 20, true);
+        const uncompressedSize = view.getUint32(cdOffset + 24, true);
         const nameLen = view.getUint16(cdOffset + 28, true);
         const extraLen = view.getUint16(cdOffset + 30, true);
-        const commentLen = view.getUint16(cdOffset + 32, true);
+        const entryCommentLen = view.getUint16(cdOffset + 32, true);
         const localOffset = view.getUint32(cdOffset + 42, true);
+        const recordLength = 46 + nameLen + extraLen + entryCommentLen;
+        if (!hasRange(cdOffset, recordLength) || cdOffset + recordLength > cdEnd) {
+            throw new Error('Invalid ZIP archive: Central directory entry is out of bounds.');
+        }
+        let name;
+        try { name = decoder.decode(bytes.subarray(cdOffset + 46, cdOffset + 46 + nameLen)); }
+        catch { throw new Error('Invalid ZIP archive: Entry name is not valid UTF-8.'); }
+        cdOffset += recordLength;
 
-        const name = decoder.decode(bytes.subarray(cdOffset + 46, cdOffset + 46 + nameLen));
-        cdOffset += 46 + nameLen + extraLen + commentLen;
-
+        if ((flags & 1) !== 0) throw new Error(`Encrypted ZIP entries are not supported: ${name}`);
+        if (compressedSize === 0xffffffff || uncompressedSize === 0xffffffff || localOffset === 0xffffffff) {
+            throw new Error('Invalid ZIP archive: ZIP64 entries are not supported.');
+        }
+        if (!name || name.includes('\\') || name.includes('\0') || name.startsWith('/') ||
+            name.split('/').some(part => part === '..' || part === '.')) {
+            throw new Error(`Invalid ZIP entry path: ${name}`);
+        }
         if (name.endsWith('/')) continue;
-
+        if (files.has(name)) throw new Error(`Invalid ZIP archive: Duplicate entry ${name}`);
+        if (uncompressedSize > limits.maxEntryBytes) throw new Error(`ZIP entry exceeds the size limit: ${name}`);
+        totalUncompressed += uncompressedSize;
+        if (totalUncompressed > limits.maxTotalBytes) throw new Error('ZIP archive exceeds the uncompressed size limit.');
+        if (method !== 0 && method !== 8) throw new Error(`Unsupported ZIP compression method (${method}) for entry: ${name}`);
+        if (!hasRange(localOffset, 30) || view.getUint32(localOffset, true) !== 0x04034b50) {
+            throw new Error(`Invalid ZIP archive: Corrupted local header for ${name}`);
+        }
         const localNameLen = view.getUint16(localOffset + 26, true);
         const localExtraLen = view.getUint16(localOffset + 28, true);
         const dataStart = localOffset + 30 + localNameLen + localExtraLen;
-        const rawSlice = bytes.slice(dataStart, dataStart + compressedSize);
-
-        if (method === 0) {
-            files.set(name, rawSlice);
-        } else if (method === 8) {
-            if (typeof DecompressionStream !== 'undefined') {
-                const ds = new DecompressionStream('deflate-raw');
-                const writer = ds.writable.getWriter();
-                writer.write(rawSlice);
-                writer.close();
-                const out = await new Response(ds.readable).arrayBuffer();
-                files.set(name, new Uint8Array(out));
-            } else {
-                throw new Error(`Unsupported ZIP compression (deflate) for entry: ${name}`);
-            }
-        } else {
-            throw new Error(`Unsupported ZIP compression method (${method}) for entry: ${name}`);
+        if (!hasRange(dataStart, compressedSize) || dataStart + compressedSize > view.getUint32(eocdOffset + 16, true)) {
+            throw new Error(`Invalid ZIP archive: Entry data is out of bounds for ${name}`);
         }
+        const compressed = bytes.subarray(dataStart, dataStart + compressedSize);
+        let data;
+        if (method === 0) {
+            if (compressedSize !== uncompressedSize) throw new Error(`Invalid ZIP archive: Incorrect size for ${name}`);
+            data = compressed.slice();
+        } else {
+            data = await inflate(compressed, uncompressedSize, name);
+        }
+        if (crc32(data) !== crc) throw new Error(`Invalid ZIP archive: CRC mismatch for ${name}`);
+        files.set(name, data);
     }
-
+    if (cdOffset !== cdEnd) throw new Error('Invalid ZIP archive: Central directory size mismatch.');
     return files;
 }

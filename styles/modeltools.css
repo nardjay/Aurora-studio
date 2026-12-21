@@ -1,0 +1,42 @@
+/* Model ribbon alignment glyphs used by ModelTools. */
+.mt-align-btn { min-width: 46px; }
+.mt-align-glyph {
+    position: relative;
+    display: inline-block;
+    width: 24px;
+    height: 22px;
+    border: 1px solid #77839a;
+    border-radius: 3px;
+    background: linear-gradient(90deg, transparent 47%, #66738b 48%, #66738b 52%, transparent 53%);
+}
+.mt-align-glyph::before,
+.mt-align-glyph::after {
+    content: "";
+    position: absolute;
+    left: 4px;
+    width: 13px;
+    height: 4px;
+    border: 1px solid #c3cce0;
+    border-radius: 1px;
+    background: #3b465b;
+}
+.mt-align-glyph::before { top: 3px; }
+.mt-align-glyph::after { bottom: 3px; width: 9px; }
+.mt-glyph-left::before, .mt-glyph-left::after { left: 3px; }
+.mt-glyph-right::before, .mt-glyph-right::after { left: auto; right: 3px; }
+.mt-glyph-center-x::before, .mt-glyph-center-x::after { left: 5px; }
+.mt-glyph-top::before, .mt-glyph-top::after,
+.mt-glyph-middle-y::before, .mt-glyph-middle-y::after,
+.mt-glyph-bottom::before, .mt-glyph-bottom::after {
+    left: 8px;
+    width: 7px;
+    height: 5px;
+}
+.mt-glyph-top::before { top: 2px; }
+.mt-glyph-top::after { top: 10px; bottom: auto; }
+.mt-glyph-middle-y::before { top: 5px; }
+.mt-glyph-middle-y::after { top: 12px; bottom: auto; }
+.mt-glyph-bottom::before { top: 3px; }
+.mt-glyph-bottom::after { top: 13px; bottom: auto; }
+.mt-align-btn:hover .mt-align-glyph { border-color: #a7b2c8; }
+.mt-align-btn:disabled .mt-align-glyph { opacity: .6; }

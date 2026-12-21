@@ -3,7 +3,7 @@ import { buildPrismRunProject } from './PrismRunProject.js';
  * ProjectManager.js - Manages local projects, scenes, scripts, and assets via ProjectStorage.
  */
 
-import { generateId, deepClone } from '../utils/Helpers.js';
+import { generateId, deepClone, remapProjectAssetReferences } from '../utils/Helpers.js';
 import { createEmptyScene } from './SceneManager.js';
 import { DEFAULT_SCRIPT_TEMPLATE } from '../scripting/ScriptManager.js';
 
@@ -264,12 +264,14 @@ export class ProjectManager {
         copy.name = `${src.name} Copy`;
         copy.createdAt = Date.now();
         copy.updatedAt = Date.now();
-        await this.storage.saveProject(copy);
         const srcAssets = await this.storage.listProjectAssets(projectId);
-        for (const a of srcAssets) {
+        const assetIds = new Map(srcAssets.map((asset) => [asset.id, generateId('ast')]));
+        remapProjectAssetReferences(copy, assetIds);
+        await this.storage.saveProject(copy);
+        for (const asset of srcAssets) {
             await this.storage.saveAsset({
-                ...a,
-                id: a.id,
+                ...asset,
+                id: assetIds.get(asset.id),
                 projectId: copy.id
             });
         }
