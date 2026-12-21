@@ -3,7 +3,7 @@
  */
 
 import { Engine } from './core/Engine.js?v=nav26';
-import { Editor } from './editor/Editor.js?v=nav26';
+import { Editor } from './editor/Editor.js?v=clean27';
 
 async function bootstrap() {
     const viewportContainer = document.getElementById('viewport-container');

@@ -36,38 +36,6 @@ export class Viewport {
         this._pointerDownPos = { x: 0, y: 0 };
 
         this._bindEvents();
-        this._buildNavigationWidget();
-    }
-
-    _buildNavigationWidget() {
-        this._navRoot = document.createElement('div');
-        this._navRoot.className = 'viewport-navigation';
-        this._navRoot.innerHTML = `
-            <div class="viewport-view-cube" role="group" aria-label="Camera view">
-                <span class="viewport-nav-label">VIEW</span>
-                <button type="button" data-view="iso" aria-label="Isometric view" title="Isometric view">ISO</button>
-                <button type="button" data-view="top" aria-label="Top view" title="Top view">TOP</button>
-                <button type="button" data-view="front" aria-label="Front view" title="Front view">FRONT</button>
-                <button type="button" data-view="right" aria-label="Right view" title="Right view">RIGHT</button>
-                <button type="button" class="viewport-focus-btn" data-focus-selection title="Focus selection (F)">Focus</button>
-            </div>
-            <div class="viewport-control-hint" aria-label="Viewport controls">
-                <span><kbd>RMB</kbd> Orbit</span><span><kbd>MMB</kbd> Pan</span><span><kbd>Wheel</kbd> Zoom</span>
-                <span><kbd>RMB + WASD</kbd> Fly</span><span><kbd>Shift</kbd> Faster</span><span><kbd>Num 1/3/7</kbd> Views</span>
-            </div>`;
-        this._navClick = event => {
-            const button = event.target.closest('button');
-            if (!button) return;
-            event.preventDefault();
-            event.stopPropagation();
-            if (button.dataset.view) this.engine.editorCamera.setViewPreset(button.dataset.view);
-            else if (button.hasAttribute('data-focus-selection')) this.editor.focusSelected();
-        };
-        this._navRoot.addEventListener('click', this._navClick);
-        this.container.append(this._navRoot);
-        this._runtimeNavOff = this.engine.events.on('runtime:state', state => {
-            this._navRoot?.classList.toggle('is-hidden', state !== 'stopped');
-        });
     }
 
     _bindEvents() {
@@ -183,9 +151,6 @@ export class Viewport {
     }
 
     dispose() {
-        this._runtimeNavOff?.();
-        this._navRoot?.removeEventListener('click', this._navClick);
-        this._navRoot?.remove();
         this.gizmo.dispose();
         this.engine.scene.remove(this.gridHelper);
         this.engine.scene.remove(this.axesHelper);

@@ -71,7 +71,10 @@ export class Toolbar {
                 ) + group('Organize', `<button class="ribbon-tool" id="tb-group-model">${icon('modelGroup', 22)}<span>Group Model</span></button>
                     <button class="ribbon-tool" id="tb-group-folder">${icon('group', 22)}<span>Group Folder</span></button>
                     <button class="ribbon-tool" id="tb-ungroup">${icon('layers', 22)}<span>Ungroup</span></button>`))}
-                ${page('View', group('Viewport', tool('cam-mode', camMode === 'perspective' ? 'Perspective' : 'Orthographic','camera') +
+                ${page('View', group('Camera', ['iso','top','front','right'].map((preset) =>
+                    `<button class="ribbon-tool" data-view-preset="${preset}" title="${preset[0].toUpperCase() + preset.slice(1)} view${preset === 'top' ? ' (Numpad 7)' : preset === 'front' ? ' (Numpad 1)' : preset === 'right' ? ' (Numpad 3)' : ' (Numpad 5)'}">${icon('camera', 22)}<span>${preset[0].toUpperCase() + preset.slice(1)}</span></button>`).join('') +
+                    `<button class="ribbon-tool" id="tb-view-focus" title="Focus selected object (F)">${icon('focus', 22)}<span>Focus</span></button>`) +
+                    group('Viewport', tool('cam-mode', camMode === 'perspective' ? 'Perspective' : 'Orthographic','camera') +
                     tool('grid','Grid','grid', this.editor.viewport?.gridHelper.visible ? 'active' : '') +
                     tool('ui-preview','UI Preview','layers', (this.editor.hierarchy?.services?.previewEnabled ?? true) ? 'active' : '') +
                     tool('wire','Wireframe','cube', this.editor.viewport?.wireframeAll ? 'active' : '') +
@@ -176,6 +179,10 @@ export class Toolbar {
         q('#tb-undo')?.addEventListener('click', () => this.engine.performUndo());
         q('#tb-redo')?.addEventListener('click', () => this.engine.performRedo());
 
+        this.container.querySelectorAll('[data-view-preset]').forEach(button => {
+            button.addEventListener('click', () => this.engine.editorCamera.setViewPreset(button.dataset.viewPreset));
+        });
+        q('#tb-view-focus')?.addEventListener('click', () => this.editor.focusSelected());
         q('#tb-cam-mode')?.addEventListener('click', () => {
             const next = this.engine.editorCamera.mode === 'perspective' ? 'orthographic' : 'perspective';
             this.engine.editorCamera.setMode(next);
