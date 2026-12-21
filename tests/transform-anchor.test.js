@@ -48,4 +48,25 @@ for (const axis of ['x', 'y', 'z']) {
     }
 }
 
+const localMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 2, 3), new THREE.MeshBasicMaterial());
+localMesh.rotation.set(0.25, 0.5, 0.9);
+const localAxis = new THREE.Vector3(1, 0, 0).applyQuaternion(localMesh.quaternion).normalize();
+const localOldBounds = getObjectWorldBounds(localMesh);
+localMesh.scale.x *= 1.6;
+localMesh.updateMatrix();
+localMesh.updateMatrixWorld(true);
+const localUnanchoredBounds = getObjectWorldBounds(localMesh);
+const localExpectedDelta = boundsAnchorDelta(localOldBounds, localUnanchoredBounds, localAxis, 1);
+anchorObjectBounds(localMesh, localOldBounds, localUnanchoredBounds, localAxis, 1);
+const localAnchoredBounds = getObjectWorldBounds(localMesh);
+const supportEdge = bounds => {
+    const points = [];
+    for (let i = 0; i < 8; i++) points.push(new THREE.Vector3(i & 1 ? bounds.max.x : bounds.min.x,
+        i & 2 ? bounds.max.y : bounds.min.y, i & 4 ? bounds.max.z : bounds.min.z).dot(localAxis));
+    return Math.min(...points);
+};
+assert.notEqual(localExpectedDelta, 0, 'local-axis scaling produces a local-direction anchor correction');
+assert.ok(Math.abs(supportEdge(localAnchoredBounds) - supportEdge(localOldBounds)) < 1e-8,
+    'Local scaling keeps the opposite face fixed along the rotated object axis');
+
 console.log('PASS transform-anchor.test.js');

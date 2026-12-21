@@ -24,6 +24,7 @@ export class Toolbar {
         const scenes = proj?.scenes || [];
         const activeSceneId = this.engine.sceneManager.sceneId;
         const mode = this.editor.viewport?.gizmo.getMode() || 'translate';
+        const space = this.editor.viewport?.gizmo.space || 'world';
         const camMode = this.engine.editorCamera.mode;
         const rtState = this.engine.runtime.state;
 
@@ -61,7 +62,11 @@ export class Toolbar {
                     group('Transform', tool('select','Select (Q)','focus', mode === 'select' ? 'active' : '') +
                         tool('move','Move (1)','move', mode === 'translate' ? 'active' : '') +
                         tool('rotate','Rotate (2)','rotate', mode === 'rotate' ? 'active' : '') +
-                        tool('scale','Scale (3)','scale', mode === 'scale' ? 'active' : '') + tool('focus','Focus','focus')) +
+                        tool('scale','Scale (3)','scale', mode === 'scale' ? 'active' : '') +
+                        `<select id="tb-transform-space" class="ribbon-select" title="Transform orientation">
+                            <option value="world" ${space === 'world' ? 'selected' : ''}>Global</option>
+                            <option value="local" ${space === 'local' ? 'selected' : ''}>Local</option>
+                        </select>` + tool('focus','Focus','focus')) +
                     group('History', tool('undo','Undo','undo') + tool('redo','Redo','redo'))
                 )}
                 ${page('Model', group('Character', `<button class="ribbon-tool" id="tb-character">${icon('cube', 22)}<span>Character</span></button>`) + group('Insert objects',
@@ -173,6 +178,10 @@ export class Toolbar {
         q('#tb-move')?.addEventListener('click', () => { this.editor.viewport.gizmo.setMode('translate'); this.render(); });
         q('#tb-rotate')?.addEventListener('click', () => { this.editor.viewport.gizmo.setMode('rotate'); this.render(); });
         q('#tb-scale')?.addEventListener('click', () => { this.editor.viewport.gizmo.setMode('scale'); this.render(); });
+        q('#tb-transform-space')?.addEventListener('change', e => {
+            this.editor.viewport.gizmo.setSpace(e.target.value);
+            this.render();
+        });
         q('#tb-focus')?.addEventListener('click', () => this.editor.focusSelected());
         q('#tb-undo')?.addEventListener('click', () => this.engine.performUndo());
         q('#tb-redo')?.addEventListener('click', () => this.engine.performRedo());

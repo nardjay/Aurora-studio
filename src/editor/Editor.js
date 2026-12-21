@@ -7,12 +7,12 @@ import { icon } from './Icons.js';
  * Editor.js - Master editor shell connecting toolbar, viewport, hierarchy, inspector, bottom drawer, shortcuts, and modals.
  */
 
-import { Viewport } from './Viewport.js?v=nav28';
+import { Viewport } from './Viewport.js?v=global-local2';
 import { HierarchyPanel } from './Hierarchy.js?v=children-menu1';
 import { InspectorPanel } from './Inspector.js?v=ui23';
 import { AssetBrowser } from './AssetBrowser.js?v=studio3';
 import { Toolbox } from './Toolbox.js?v=toolbox26';
-import { Toolbar } from './Toolbar.js?v=clean29';
+import { Toolbar } from './Toolbar.js?v=global-local1';
 import { ScriptEditorPanel } from './ScriptEditor.js?v=ui23';
 import { AnimationPanel } from './AnimationPanel.js';
 import { escapeHtml, isEditableElement } from '../utils/Helpers.js';

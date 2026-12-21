@@ -3,7 +3,7 @@
  */
 
 import { Engine } from './core/Engine.js?v=scale-no-move2';
-import { Editor } from './editor/Editor.js?v=children-menu1';
+import { Editor } from './editor/Editor.js?v=global-local1';
 
 async function bootstrap() {
     const viewportContainer = document.getElementById('viewport-container');

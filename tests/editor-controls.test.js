@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three/three.module.min.js';
 import { EditorCamera } from '../src/rendering/Camera.js';
 import { toolboxCatalog } from '../src/editor/Toolbox.js';
-import { TransformGizmo, bottomAnchoredPosition, getObjectLocalBounds, getObjectWorldBounds, keepAxisScaleHandlesOnly, safeScaleFromDrag } from '../src/editor/TransformGizmo.js';
+import { closestLocalAxisForWorldAxis, TransformGizmo, bottomAnchoredPosition, getObjectLocalBounds, getObjectWorldBounds, keepAxisScaleHandlesOnly, safeScaleFromDrag } from '../src/editor/TransformGizmo.js';
 
 function cameraHarness(camera) {
     const instance = Object.create(EditorCamera.prototype);
@@ -73,6 +73,18 @@ assert.deepEqual(safeScaleFromDrag({ x: 2, y: 3, z: 4 }, { x: -2, y: 3, z: 4 }),
     { x: 0.002, y: 3, z: 4 }, 'dragging through zero clamps to a tiny positive scale instead of mirroring');
 assert.deepEqual(safeScaleFromDrag({ x: 0.0005, y: 0.0005, z: 0.0005 }, { x: 0.0005, y: 0.0005, z: 0.0005 }),
     { x: 0.001, y: 0.001, z: 0.001 }, 'scale has a consistent minimum of 0.001 on every axis');
+const spaceGizmo = Object.create(TransformGizmo.prototype);
+let assignedSpace = null;
+spaceGizmo.controls = { setSpace(value) { assignedSpace = value; } };
+spaceGizmo.multiSelection = false;
+spaceGizmo.setSpace('local');
+assert.equal(assignedSpace, 'local', 'Local orientation is applied to TransformControls');
+assert.equal(spaceGizmo.space, 'local', 'Local orientation is stored for scale anchoring');
+spaceGizmo.setSpace('world');
+assert.equal(assignedSpace, 'world', 'Global orientation is applied to TransformControls');
+const quarterTurn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), Math.PI / 2);
+assert.equal(closestLocalAxisForWorldAxis('X', quarterTurn), 'y',
+    'global X scaling maps onto local Y when an object is rotated 90 degrees');
 const scaleGizmo = new THREE.Group();
 const scalePicker = new THREE.Group();
 for (const group of [scaleGizmo, scalePicker]) {
@@ -105,6 +117,7 @@ anchoredGizmo.targets = [{ id: 'anchor', object: anchorMesh }];
 anchoredGizmo._scaleStart = new THREE.Vector3(1, 1, 1);
 anchoredGizmo._scaleStartBounds = startAnchorBounds;
 anchoredGizmo._scaleAxis = 'Y';
+anchoredGizmo._scaleAnchorDirection = new THREE.Vector3(0, 1, 0);
 anchoredGizmo._scaleSide = 1;
 anchoredGizmo.engine = { sceneManager: { syncEntityFromObject3D() {} }, events: { emit() {} } };
 anchoredGizmo._onObjectChange();

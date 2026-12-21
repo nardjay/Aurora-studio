@@ -264,11 +264,7 @@ class TransformControls extends Controls {
 		const object = this.object;
 		let space = this.space;
 
-		if ( mode === 'scale' ) {
-
-			space = 'local';
-
-		} else if ( axis === 'E' || axis === 'XYZE' || axis === 'XYZ' ) {
+		if ( mode !== 'scale' && ( axis === 'E' || axis === 'XYZE' || axis === 'XYZ' ) ) {
 
 			space = 'world';
 
@@ -397,8 +393,12 @@ class TransformControls extends Controls {
 				_tempVector.copy( this.pointStart );
 				_tempVector2.copy( this.pointEnd );
 
-				_tempVector.applyQuaternion( this._worldQuaternionInv );
-				_tempVector2.applyQuaternion( this._worldQuaternionInv );
+				if ( space === 'local' ) {
+
+					_tempVector.applyQuaternion( this._worldQuaternionInv );
+					_tempVector2.applyQuaternion( this._worldQuaternionInv );
+
+				}
 
 				_tempVector2.divide( _tempVector );
 
@@ -1212,7 +1212,7 @@ class TransformControlsGizmo extends Object3D {
 
 	updateMatrixWorld( force ) {
 
-		const space = ( this.mode === 'scale' ) ? 'local' : this.space; // scale always oriented to local rotation
+		const space = this.space; // scale gizmos can be oriented in either global or local space
 
 		const quaternion = ( space === 'local' ) ? this.worldQuaternion : _identityQuaternion;
 
@@ -1548,8 +1548,6 @@ class TransformControlsPlane extends Mesh {
 		let space = this.space;
 
 		this.position.copy( this.worldPosition );
-
-		if ( this.mode === 'scale' ) space = 'local'; // scale always oriented to local rotation
 
 		_v1.copy( _unitX ).applyQuaternion( space === 'local' ? this.worldQuaternion : _identityQuaternion );
 		_v2.copy( _unitY ).applyQuaternion( space === 'local' ? this.worldQuaternion : _identityQuaternion );

@@ -2,13 +2,22 @@
  * TransformGizmo.js - TransformControls wrapper with safe scaling and true multi-selection transforms.
  */
 import * as THREE from '../../vendor/three/three.module.min.js';
-import { TransformControls } from '../../vendor/three/addons/controls/TransformControls.js';
+import { TransformControls } from '../../vendor/three/addons/controls/TransformControls.js?v=spaceModes1';
 import { anchorObjectBounds, boundsAnchorDelta, getObjectLocalBounds, getObjectWorldBounds, getSelectionWorldBounds, shiftObjectByWorldDelta, bottomAnchoredPosition } from '../core/TransformMath.js';
 
 export { getObjectLocalBounds, bottomAnchoredPosition, getObjectWorldBounds };
 
 const MIN_SCALE = 0.001;
 const MIN_SCALE_FACTOR = 0.001;
+
+/** Choose the object-local scale component best aligned with a world-space axis. */
+export function closestLocalAxisForWorldAxis(worldAxis, worldQuaternion) {
+    const direction = new THREE.Vector3();
+    direction[worldAxis.toLowerCase()] = 1;
+    direction.applyQuaternion(worldQuaternion.clone().invert());
+    const axes = ['x', 'y', 'z'];
+    return axes.reduce((best, axis) => Math.abs(direction[axis]) > Math.abs(direction[best]) ? axis : best, 'x');
+}
 
 /** Convert a proposed scale into positive, non-mirroring dimensions. */
 export function safeScaleFromDrag(start, proposed) {
@@ -64,8 +73,11 @@ export class TransformGizmo {
         this._scaleStart = null;
         this._scaleStartBounds = null;
         this._scaleAxis = null;
+        this._scaleApplyAxis = null;
+        this._scaleAnchorDirection = null;
         this._scaleSide = 1;
         this._scalePlaneWorldPosition = null;
+        this.space = 'world';
         this._dragStart = null;
         this._cameraWasEnabled = true;
 
@@ -117,9 +129,12 @@ export class TransformGizmo {
             count++;
         }
         const center = bounds.isEmpty() ? average.multiplyScalar(1 / Math.max(1, count)) : bounds.getCenter(new THREE.Vector3());
-        if (!bounds.isEmpty() && this.controls.mode === 'scale') center.y = bounds.min.y;
         this.pivot.position.copy(center);
-        this.pivot.quaternion.identity();
+        if (this.space === 'local' && this.targets.length) {
+            this.targets.at(-1).object.getWorldQuaternion(this.pivot.quaternion);
+        } else {
+            this.pivot.quaternion.identity();
+        }
         this.pivot.scale.set(1, 1, 1);
         this.pivot.updateMatrixWorld(true);
     }
@@ -132,6 +147,8 @@ export class TransformGizmo {
         this._scaleStart = null;
         this._scaleStartBounds = null;
         this._scaleAxis = null;
+        this._scaleApplyAxis = null;
+        this._scaleAnchorDirection = null;
         this._scaleSide = 1;
     }
 
@@ -182,12 +199,26 @@ export class TransformGizmo {
         const isScaling = this.controls.mode === 'scale';
         this._scaleStart = isScaling ? controlObject?.scale.clone() || null : null;
         this._scaleAxis = isScaling ? this.controls.axis : null;
+        this._scaleApplyAxis = this._scaleAxis?.toLowerCase() || null;
         this._scaleSide = 1;
         this._scaleStartBounds = null;
+        this._scaleAnchorDirection = null;
         if (isScaling && this._scaleAxis && controlObject) {
             const axis = this._scaleAxis.toLowerCase();
-            const startPoint = this.controls.pointStart.clone().applyQuaternion(this.controls._worldQuaternionInv);
+            const startPoint = this.controls.pointStart.clone();
+            if (this.space === 'local') startPoint.applyQuaternion(this.controls._worldQuaternionInv);
             this._scaleSide = Math.sign(startPoint[axis]) || 1;
+            this._scaleAnchorDirection = new THREE.Vector3(
+                axis === 'x' ? 1 : 0,
+                axis === 'y' ? 1 : 0,
+                axis === 'z' ? 1 : 0
+            );
+            const worldQuaternion = controlObject.getWorldQuaternion(new THREE.Quaternion());
+            if (this.space === 'local') {
+                this._scaleAnchorDirection.applyQuaternion(worldQuaternion).normalize();
+            } else if (!this.multiSelection) {
+                this._scaleApplyAxis = closestLocalAxisForWorldAxis(axis, worldQuaternion);
+            }
             // Keep TransformControls' drag plane at pointer-down position. Our one-sided
             // AABB correction changes object.position during the drag; if the plane follows
             // that position, the next scale ratio feeds the correction back into the drag.
@@ -247,9 +278,8 @@ export class TransformGizmo {
         }
         if (this.controls.mode === 'scale' && this._scaleAxis && this._scaleStartBounds) {
             const currentBounds = getSelectionWorldBounds(this._dragStart.objects.map(item => item.object));
-            const delta = boundsAnchorDelta(this._scaleStartBounds, currentBounds, this._scaleAxis.toLowerCase(), this._scaleSide);
-            const worldDelta = new THREE.Vector3();
-            worldDelta[this._scaleAxis.toLowerCase()] = delta;
+            const delta = boundsAnchorDelta(this._scaleStartBounds, currentBounds, this._scaleAnchorDirection, this._scaleSide);
+            const worldDelta = this._scaleAnchorDirection.clone().multiplyScalar(delta);
             for (const item of this._dragStart.objects) shiftObjectByWorldDelta(item.object, worldDelta);
         }
         for (const item of this._dragStart.objects) this.engine.sceneManager.syncEntityFromObject3D(item.id);
@@ -260,13 +290,20 @@ export class TransformGizmo {
         const object = this.controls.object;
         if (!object) return;
         if (this.controls.mode === 'scale' && this._scaleStart) {
-            const safe = safeScaleFromDrag(this._scaleStart, object.scale);
+            let proposedScale = object.scale;
+            if (this.space === 'world' && !this.multiSelection && this._scaleAxis && this._scaleApplyAxis) {
+                const axis = this._scaleAxis.toLowerCase();
+                const factor = object.scale[axis] / this._scaleStart[axis];
+                proposedScale = this._scaleStart.clone();
+                proposedScale[this._scaleApplyAxis] *= factor;
+            }
+            const safe = safeScaleFromDrag(this._scaleStart, proposedScale);
             object.scale.set(safe.x, safe.y, safe.z);
             object.updateMatrix();
             object.updateMatrixWorld(true);
             if (!this.multiSelection && this._scaleAxis && this._scaleStartBounds) {
                 const currentBounds = getObjectWorldBounds(object);
-                anchorObjectBounds(object, this._scaleStartBounds, currentBounds, this._scaleAxis.toLowerCase(), this._scaleSide);
+                anchorObjectBounds(object, this._scaleStartBounds, currentBounds, this._scaleAnchorDirection, this._scaleSide);
             }
         }
         if (this.multiSelection) {
@@ -306,7 +343,12 @@ export class TransformGizmo {
     }
 
     setSpace(space) {
-        this.controls.setSpace(space === 'local' ? 'local' : 'world');
+        this.space = space === 'local' ? 'local' : 'world';
+        this.controls.setSpace(this.space);
+        if (this.multiSelection) {
+            this._positionPivot();
+            this.controls.attach(this.pivot);
+        }
     }
 
     setVisible(visible) {

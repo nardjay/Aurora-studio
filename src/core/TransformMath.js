@@ -51,17 +51,36 @@ export function shiftObjectByWorldDelta(object, worldDelta) {
  * Move an object so the requested world-space AABB face stays at its starting edge.
  * Positive direction pins the min face; negative direction pins the max face.
  */
-export function boundsAnchorDelta(oldBounds, newBounds, axis, side = 1) {
-    if (oldBounds.isEmpty() || newBounds.isEmpty()) return 0;
-    const edge = side >= 0 ? 'min' : 'max';
-    return oldBounds[edge][axis] - newBounds[edge][axis];
+function axisDirection(axisOrDirection) {
+    if (typeof axisOrDirection !== 'string') return axisOrDirection.clone().normalize();
+    const direction = new THREE.Vector3();
+    direction[axisOrDirection] = 1;
+    return direction;
 }
 
-export function anchorObjectBounds(object, oldBounds, newBounds, axis, side = 1) {
-    const delta = boundsAnchorDelta(oldBounds, newBounds, axis, side);
-    const worldDelta = new THREE.Vector3();
-    worldDelta[axis] = delta;
-    shiftObjectByWorldDelta(object, worldDelta);
+function getProjectedBoxEdge(bounds, direction, side) {
+    let edge = side >= 0 ? Infinity : -Infinity;
+    const point = new THREE.Vector3();
+    for (let corner = 0; corner < 8; corner++) {
+        point.set(corner & 1 ? bounds.max.x : bounds.min.x,
+            corner & 2 ? bounds.max.y : bounds.min.y,
+            corner & 4 ? bounds.max.z : bounds.min.z);
+        const projection = point.dot(direction);
+        edge = side >= 0 ? Math.min(edge, projection) : Math.max(edge, projection);
+    }
+    return edge;
+}
+
+export function boundsAnchorDelta(oldBounds, newBounds, axisOrDirection, side = 1) {
+    if (oldBounds.isEmpty() || newBounds.isEmpty()) return 0;
+    const direction = axisDirection(axisOrDirection);
+    return getProjectedBoxEdge(oldBounds, direction, side) - getProjectedBoxEdge(newBounds, direction, side);
+}
+
+export function anchorObjectBounds(object, oldBounds, newBounds, axisOrDirection, side = 1) {
+    const direction = axisDirection(axisOrDirection);
+    const delta = boundsAnchorDelta(oldBounds, newBounds, direction, side);
+    shiftObjectByWorldDelta(object, direction.multiplyScalar(delta));
     return delta;
 }
 
