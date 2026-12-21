@@ -229,29 +229,35 @@ export function buildPizzaTycoonProject() {
 
     // A controllable built-in block character gives the tycoon a real player avatar.
     const characterScriptId = generateId('scr');
-    const character = add('group', 'Pizza Chef', [0, 1.1, 5], [0.4, 0.4, 0.4], {
+    const character = add('group', 'Pizza Chef', [0, 1.1, 5], [0.26, 0.26, 0.26], {
         rotation: [0, 180, 0],
         scripts: [characterScriptId],
         physics: {
             enabled: true, type: 'dynamic', mass: 1, useGravity: true, friction: 0.5, restitution: 0,
-            collider: { shape: 'box', size: [3.9, 5.2, 1.1], offset: [0, -0.1, 0], isTrigger: false }
+            collider: { shape: 'box', size: [3.5, 4.8, 1.8], offset: [0, -0.08, 0], isTrigger: false }
         }
     });
     const skin = '#edbd91', shirt = '#b74336', pants = '#465347', dark = '#33262a';
     const characterPart = (name, parentId, position, scale, color, type = 'cube') => add(type, name, position, scale, {
         parentId, material: { color, roughness: 0.68, metalness: 0.03 }, castShadow: true, receiveShadow: true
     });
-    const torso = characterPart('Torso', character.id, [0, 0, 0], [1.9, 1.8, 0.92], shirt);
+    const torso = characterPart('Torso', character.id, [0, 0, 0], [1.8, 1.75, 0.94], shirt, 'sphere');
     characterPart('Chef neckerchief', character.id, [0, 0.8, 0.5], [1.05, 0.3, 0.12], '#f2d8a3');
     characterPart('Apron', character.id, [0, -0.17, 0.52], [1.4, 1.42, 0.12], '#f2e6cb');
     characterPart('Apron pocket', character.id, [0, -0.47, 0.6], [0.62, 0.42, 0.08], '#d7c9a8');
     characterPart('Apron strap left', character.id, [-0.47, 0.57, 0.53], [0.13, 0.56, 0.09], '#f7edda');
     characterPart('Apron strap right', character.id, [0.47, 0.57, 0.53], [0.13, 0.56, 0.09], '#f7edda');
     const head = characterPart('Head', character.id, [0, 1.63, 0], [1.18, 1.25, 1.05], skin, 'sphere');
-    characterPart('Chef Hat Band', character.id, [0, 2.29, 0], [1.25, 0.19, 1.08], '#fff8e9');
+    characterPart('Chef Hat Brim', character.id, [0, 2.29, 0], [1.3, 0.18, 1.1], '#fff8e9', 'cylinder');
     characterPart('Chef Hat Puff', character.id, [0, 2.53, 0], [0.84, 0.48, 0.78], '#fff8e9', 'sphere');
-    characterPart('Left Eye', character.id, [-0.22, 1.73, 0.49], [0.1, 0.13, 0.06], dark, 'sphere');
-    characterPart('Right Eye', character.id, [0.22, 1.73, 0.49], [0.1, 0.13, 0.06], dark, 'sphere');
+    characterPart('Left Sideburn', character.id, [-0.52, 1.48, 0.08], [0.2, 0.43, 0.19], '#70452f', 'sphere');
+    characterPart('Right Sideburn', character.id, [0.52, 1.48, 0.08], [0.2, 0.43, 0.19], '#70452f', 'sphere');
+    characterPart('Left Eye', character.id, [-0.22, 1.73, 0.49], [0.11, 0.14, 0.07], '#fff8ec', 'sphere');
+    characterPart('Right Eye', character.id, [0.22, 1.73, 0.49], [0.11, 0.14, 0.07], '#fff8ec', 'sphere');
+    characterPart('Left Pupil', character.id, [-0.21, 1.72, 0.548], [0.052, 0.075, 0.035], dark, 'sphere');
+    characterPart('Right Pupil', character.id, [0.23, 1.72, 0.548], [0.052, 0.075, 0.035], dark, 'sphere');
+    characterPart('Left Rosy Cheek', character.id, [-0.37, 1.43, 0.43], [0.14, 0.08, 0.04], '#dc8d76', 'sphere');
+    characterPart('Right Rosy Cheek', character.id, [0.37, 1.43, 0.43], [0.14, 0.08, 0.04], '#dc8d76', 'sphere');
     characterPart('Nose', character.id, [0, 1.54, 0.56], [0.13, 0.16, 0.12], '#e6a77c', 'sphere');
     characterPart('Smile', character.id, [0, 1.34, 0.51], [0.29, 0.055, 0.045], '#713e3c');
     characterPart('Left Brow', character.id, [-0.22, 1.9, 0.49], [0.2, 0.045, 0.05], '#754936');
@@ -261,13 +267,13 @@ export function buildPizzaTycoonProject() {
     for (const [side, sign] of [['Left', -1], ['Right', 1]]) {
         const shoulder = add('group', side + ' Shoulder', [sign * 1.34, 0.82, 0], [1, 1, 1], { parentId: character.id });
         armJoints.push(shoulder);
-        characterPart(side + ' Sleeve', shoulder.id, [0, -0.35, 0], [0.72, 0.9, 0.82], shirt, 'sphere');
-        characterPart(side + ' Arm', shoulder.id, [0, -1.05, 0], [0.62, 1.15, 0.66], skin, 'sphere');
-        characterPart(side + ' Cuff', shoulder.id, [0, -0.72, 0], [0.65, 0.16, 0.68], '#f2e6cb');
+        characterPart(side + ' Sleeve', shoulder.id, [0, -0.35, 0], [0.68, 0.92, 0.68], shirt, 'cylinder');
+        characterPart(side + ' Arm', shoulder.id, [0, -1.05, 0], [0.5, 1.12, 0.5], skin, 'cylinder');
+        characterPart(side + ' Cuff', shoulder.id, [0, -0.72, 0], [0.58, 0.16, 0.58], '#f2e6cb', 'cylinder');
         characterPart(side + ' Hand', shoulder.id, [0, -1.58, 0.03], [0.42, 0.34, 0.4], skin, 'sphere');
         const hip = add('group', side + ' Hip', [sign * 0.48, -0.82, 0], [1, 1, 1], { parentId: character.id });
         legJoints.push(hip);
-        characterPart(side + ' Trouser leg', hip.id, [0, -0.62, 0], [0.78, 1.2, 0.8], pants);
+        characterPart(side + ' Trouser leg', hip.id, [0, -0.62, 0], [0.64, 1.2, 0.64], pants, 'cylinder');
         characterPart(side + ' Shoe', hip.id, [0, -1.26, 0.13], [0.92, 0.36, 1.3], '#342a2a');
         characterPart(side + ' Shoe sole', hip.id, [0, -1.4, 0.14], [0.98, 0.1, 1.34], '#d0a560');
     }
