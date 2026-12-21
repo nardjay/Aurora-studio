@@ -220,8 +220,14 @@ export class Toolbar {
         q('#tb-play')?.addEventListener('click', async () => {
             this.editor.showScene();
             this.editor.viewport.setEditorHelpersVisible(false);
-            await this.engine.runtime.play();
-            this.render();
+            try {
+                await this.engine.runtime.play();
+                this.render();
+            } catch (error) {
+                this.editor.viewport.setEditorHelpersVisible(true);
+                this.editor.toast(error.message || 'Could not start play mode.', 'error');
+                this.render();
+            }
         });
         q('#tb-pause')?.addEventListener('click', () => { this.engine.runtime.pause(); this.render(); });
         q('#tb-resume')?.addEventListener('click', () => { this.engine.runtime.resume(); this.render(); });

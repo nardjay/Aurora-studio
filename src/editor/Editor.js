@@ -12,7 +12,7 @@ import { HierarchyPanel } from './Hierarchy.js?v=children-menu1';
 import { InspectorPanel } from './Inspector.js?v=properties1';
 import { AssetBrowser } from './AssetBrowser.js?v=studio3';
 import { Toolbox } from './Toolbox.js?v=toolbox27';
-import { Toolbar } from './Toolbar.js?v=toolbox27';
+import { Toolbar } from './Toolbar.js?v=runtime-rollback1';
 import { ScriptEditorPanel } from './ScriptEditor.js?v=broadcast1';
 import { AnimationPanel } from './AnimationPanel.js';
 import { escapeHtml, isEditableElement } from '../utils/Helpers.js';

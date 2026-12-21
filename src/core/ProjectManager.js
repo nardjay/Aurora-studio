@@ -5,7 +5,7 @@ import { buildPizzaTycoonProject } from './PizzaTycoonProject.js';
  */
 
 import { generateId, deepClone, remapProjectAssetReferences } from '../utils/Helpers.js';
-import { createEmptyScene } from './SceneManager.js?v=scale-no-move2';
+import { createEmptyScene } from './SceneManager.js?v=entity-validation1';
 import { DEFAULT_SCRIPT_TEMPLATE } from '../scripting/ScriptManager.js?v=ui23';
 
 /** Normalize a folder path to '/a/b' form ('/' for root, no trailing slash). */

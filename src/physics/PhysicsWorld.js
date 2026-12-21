@@ -504,7 +504,7 @@ export class PhysicsWorld {
             const utz = tz / tLen;
             const jt = -(rvx * utx + rvy * uty + rvz * utz) / invMassSum;
             const mu = Math.sqrt(bodyA.friction * bodyB.friction);
-            const frictionMag = Math.abs(jt) < j * mu ? jt : -j * mu;
+            const frictionMag = clamp(jt, -j * mu, j * mu);
             bodyA.velocity.x -= utx * frictionMag * bodyA.invMass;
             bodyA.velocity.y -= uty * frictionMag * bodyA.invMass;
             bodyA.velocity.z -= utz * frictionMag * bodyA.invMass;

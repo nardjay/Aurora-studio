@@ -9,6 +9,16 @@ import { generateId, degToRad, radToDeg, deepClone, roundTo } from '../utils/Hel
 import { createDefaultMaterialData, buildThreeMaterial, updateThreeMaterial } from '../rendering/Materials.js';
 import { anchorObjectBounds, getObjectWorldBounds } from './TransformMath.js';
 
+function vector3(value, fallback, field, { positive = false } = {}) {
+    const source = value ?? fallback;
+    if (!Array.isArray(source) || source.length !== 3) {
+        throw new TypeError(`${field} must be a 3-number array.`);
+    }
+    const result = source.map(Number);
+    if (!result.every(Number.isFinite)) throw new TypeError(`${field} must contain only finite numbers.`);
+    return positive ? result.map(component => Math.max(0.001, Math.abs(component))) : result;
+}
+
 export function createEmptyScene(name = 'Main Scene') {
     return {
         id: generateId('scn'),
@@ -74,6 +84,11 @@ export class SceneManager {
 
     createEntity(type = 'cube', options = {}) {
         const id = options.id || generateId('ent');
+        if (typeof id !== 'string' || !id.trim()) throw new TypeError('Entity id must be a non-empty string.');
+        if (this.entities.has(id)) throw new Error(`Entity id already exists: ${id}`);
+        if (options.parentId && !this.objects.has(options.parentId)) {
+            throw new Error(`Parent entity does not exist: ${options.parentId}`);
+        }
         const defaultNameMap = {
             empty: 'Empty',
             group: 'Group',
@@ -104,9 +119,9 @@ export class SceneManager {
             parentId: options.parentId || null,
             visible: options.visible !== false,
             locked: Boolean(options.locked),
-            position: options.position ? [...options.position] : [0, type === 'plane' ? 0 : 0.5, 0],
-            rotation: options.rotation ? [...options.rotation] : (type === 'plane' ? [-90, 0, 0] : [0, 0, 0]),
-            scale: options.scale ? [...options.scale] : (type === 'plane' ? [12, 12, 1] : [1, 1, 1]),
+            position: vector3(options.position, [0, type === 'plane' ? 0 : 0.5, 0], 'position'),
+            rotation: vector3(options.rotation, type === 'plane' ? [-90, 0, 0] : [0, 0, 0], 'rotation'),
+            scale: vector3(options.scale, type === 'plane' ? [12, 12, 1] : [1, 1, 1], 'scale', { positive: true }),
             castShadow: options.castShadow !== undefined ? options.castShadow : (type !== 'plane'),
             receiveShadow: options.receiveShadow !== false,
             material: isMeshType ? createDefaultMaterialData(options.material || {}) : null,

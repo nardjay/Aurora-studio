@@ -3,8 +3,11 @@
  */
 
 export class InputManager {
-    constructor(targetElement = window) {
+    constructor(targetElement = globalThis.window) {
         this.target = targetElement;
+        if (!this.target?.addEventListener || !this.target?.removeEventListener) {
+            throw new Error('InputManager requires an EventTarget (for example, window or a test event target).');
+        }
         this.keysDown = new Set();
         this.keysPressed = new Set();
         this.mouseButtons = new Set();
@@ -57,13 +60,13 @@ export class InputManager {
             this.mouseButtons.clear();
         };
 
-        window.addEventListener('keydown', this._onKeyDown);
-        window.addEventListener('keyup', this._onKeyUp);
-        window.addEventListener('mousedown', this._onMouseDown);
-        window.addEventListener('mouseup', this._onMouseUp);
-        window.addEventListener('mousemove', this._onMouseMove);
-        window.addEventListener('wheel', this._onWheel, { passive: true });
-        window.addEventListener('blur', this._onBlur);
+        this.target.addEventListener('keydown', this._onKeyDown);
+        this.target.addEventListener('keyup', this._onKeyUp);
+        this.target.addEventListener('mousedown', this._onMouseDown);
+        this.target.addEventListener('mouseup', this._onMouseUp);
+        this.target.addEventListener('mousemove', this._onMouseMove);
+        this.target.addEventListener('wheel', this._onWheel, { passive: true });
+        this.target.addEventListener('blur', this._onBlur);
     }
 
     setActive(active) {
@@ -134,12 +137,12 @@ export class InputManager {
     }
 
     dispose() {
-        window.removeEventListener('keydown', this._onKeyDown);
-        window.removeEventListener('keyup', this._onKeyUp);
-        window.removeEventListener('mousedown', this._onMouseDown);
-        window.removeEventListener('mouseup', this._onMouseUp);
-        window.removeEventListener('mousemove', this._onMouseMove);
-        window.removeEventListener('wheel', this._onWheel);
-        window.removeEventListener('blur', this._onBlur);
+        this.target.removeEventListener('keydown', this._onKeyDown);
+        this.target.removeEventListener('keyup', this._onKeyUp);
+        this.target.removeEventListener('mousedown', this._onMouseDown);
+        this.target.removeEventListener('mouseup', this._onMouseUp);
+        this.target.removeEventListener('mousemove', this._onMouseMove);
+        this.target.removeEventListener('wheel', this._onWheel);
+        this.target.removeEventListener('blur', this._onBlur);
     }
 }

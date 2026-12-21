@@ -3,6 +3,7 @@ import { PhysicsWorld } from '../src/physics/PhysicsWorld.js';
 import { createScriptContext } from '../src/scripting/ScriptAPI.js';
 import { CHARACTER_SCRIPT_TEMPLATE } from '../src/scripting/ScriptManager.js';
 import { createBlockCharacter, CHARACTER_SCRIPT } from '../src/core/BlockCharacter.js';
+import { InputManager } from '../src/runtime/InputManager.js';
 
 const physics = new PhysicsWorld();
 physics.addBody('floor', { type: 'static' }, {
@@ -51,6 +52,22 @@ assert.deepEqual(avatar.physics.collider.size, [3.5, 4.8, 1.8], 'the character c
 assert.ok(modelEntities.some(entity => entity.parentId === avatar.id && entity.name === 'Head' && entity.type === 'sphere'), 'the inserted character has a rounded head');
 assert.ok(modelEntities.some(entity => entity.name === 'Hair') && modelEntities.some(entity => entity.name === 'Chest badge'), 'the inserted character has its own detailed, non-chef model');
 assert.ok(avatar.scripts.length && CHARACTER_SCRIPT.includes('Math.exp(-dt * 13)'), 'the inserted character retains smooth articulated movement');
+
+const inputTarget = new EventTarget();
+const inputManager = new InputManager(inputTarget);
+inputManager.setActive(true);
+const keydown = new Event('keydown');
+Object.defineProperty(keydown, 'code', { value: 'KeyW' });
+inputTarget.dispatchEvent(keydown);
+assert.equal(inputManager.getAxis('moveBackward', 'moveForward'), 1, 'input listens on the supplied event target');
+assert.equal(inputManager.isKeyPressed('KeyW'), true);
+inputManager.endFrame();
+assert.equal(inputManager.isKeyPressed('KeyW'), false, 'pressed keys clear after one frame');
+const keyup = new Event('keyup');
+Object.defineProperty(keyup, 'code', { value: 'KeyW' });
+inputTarget.dispatchEvent(keyup);
+assert.equal(inputManager.isKeyDown('KeyW'), false);
+inputManager.dispose();
 physics.clear();
 assert.equal(api.character.isGrounded(), false);
 console.log('PASS character.test.js');

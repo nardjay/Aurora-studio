@@ -43,77 +43,83 @@ export class GameRuntime {
         this.followTarget = null;
         this.state = 'playing';
 
-        // Reset physics world and populate from active scene entities
-        this.engine.physics.clear();
-        this.engine.physics.gravity = {
-            x: 0,
-            y: Number(this.engine.sceneManager.settings.gravity ?? -9.81),
-            z: 0
-        };
+        try {
+            // Reset physics world and populate from active scene entities
+            this.engine.physics.clear();
+            this.engine.physics.gravity = {
+                x: 0,
+                y: Number(this.engine.sceneManager.settings.gravity ?? -9.81),
+                z: 0
+            };
 
-        const entities = this.engine.sceneManager.getAllEntities();
-        for (const entity of entities) {
-            if (entity.physics?.enabled) {
-                const obj = this.engine.sceneManager.getObject3D(entity.id);
-                const col = entity.physics.collider || {};
-                this.engine.physics.addBody(
-                    entity.id,
-                    {
-                        type: entity.physics.type || 'dynamic',
-                        mass: Number(entity.physics.mass ?? 1),
-                        useGravity: entity.physics.useGravity !== false,
-                        friction: Number(entity.physics.friction ?? 0.5),
-                        restitution: Number(entity.physics.restitution ?? 0.35)
-                    },
-                    {
-                        shape: col.shape || 'box',
-                        isTrigger: Boolean(col.isTrigger),
-                        offset: {
-                            x: col.offset?.[0] ?? 0,
-                            y: col.offset?.[1] ?? 0,
-                            z: col.offset?.[2] ?? 0
+            const entities = this.engine.sceneManager.getAllEntities();
+            for (const entity of entities) {
+                if (entity.physics?.enabled) {
+                    const obj = this.engine.sceneManager.getObject3D(entity.id);
+                    const col = entity.physics.collider || {};
+                    this.engine.physics.addBody(
+                        entity.id,
+                        {
+                            type: entity.physics.type || 'dynamic',
+                            mass: Number(entity.physics.mass ?? 1),
+                            useGravity: entity.physics.useGravity !== false,
+                            friction: Number(entity.physics.friction ?? 0.5),
+                            restitution: Number(entity.physics.restitution ?? 0.35)
                         },
-                        size: {
-                            x: col.size?.[0] ?? 1,
-                            y: col.size?.[1] ?? 1,
-                            z: col.size?.[2] ?? 1
+                        {
+                            shape: col.shape || 'box',
+                            isTrigger: Boolean(col.isTrigger),
+                            offset: {
+                                x: col.offset?.[0] ?? 0,
+                                y: col.offset?.[1] ?? 0,
+                                z: col.offset?.[2] ?? 0
+                            },
+                            size: {
+                                x: col.size?.[0] ?? 1,
+                                y: col.size?.[1] ?? 1,
+                                z: col.size?.[2] ?? 1
+                            },
+                            radius: Number(col.radius ?? 0.5),
+                            height: Number(col.height ?? 1.5)
                         },
-                        radius: Number(col.radius ?? 0.5),
-                        height: Number(col.height ?? 1.5)
-                    },
-                    obj
-                );
+                        obj
+                    );
+                }
+
+                // Auto-play audio sources configured with playOnStart
+                if (entity.audio?.enabled && entity.audio.playOnStart && entity.audio.assetId) {
+                    this.engine.audio.playAsset(entity.audio.assetId, {
+                        volume: entity.audio.volume ?? 0.8,
+                        loop: Boolean(entity.audio.loop),
+                        spatial: Boolean(entity.audio.spatial),
+                        position: { x: entity.position[0], y: entity.position[1], z: entity.position[2] }
+                    });
+                }
             }
 
-            // Auto-play audio sources configured with playOnStart
-            if (entity.audio?.enabled && entity.audio.playOnStart && entity.audio.assetId) {
-                this.engine.audio.playAsset(entity.audio.assetId, {
-                    volume: entity.audio.volume ?? 0.8,
-                    loop: Boolean(entity.audio.loop),
-                    spatial: Boolean(entity.audio.spatial),
-                    position: { x: entity.position[0], y: entity.position[1], z: entity.position[2] }
-                });
-            }
+            if (this._collisionUnsub) this._collisionUnsub();
+            this._collisionUnsub = this.engine.physics.onCollision((event) => {
+                this.engine.scriptManager.dispatchCollision(event);
+            });
+
+            this.engine.input.setActive(true);
+            this.engine.animationManager.play();
+
+            await this.engine.scriptManager.startAll(entities, {
+                engine: this.engine,
+                runtime: this,
+                input: this.engine.input,
+                audio: this.engine.audio,
+                physics: this.engine.physics
+            });
+
+            this.engine.events.emit('runtime:state', this.state);
+            this.engine.logger.info('Game runtime started.');
+        } catch (error) {
+            this.engine.logger?.error(`Game runtime failed to start: ${error.message}`, error);
+            this.stop();
+            throw error;
         }
-
-        if (this._collisionUnsub) this._collisionUnsub();
-        this._collisionUnsub = this.engine.physics.onCollision((event) => {
-            this.engine.scriptManager.dispatchCollision(event);
-        });
-
-        this.engine.input.setActive(true);
-        this.engine.animationManager.play();
-
-        await this.engine.scriptManager.startAll(entities, {
-            engine: this.engine,
-            runtime: this,
-            input: this.engine.input,
-            audio: this.engine.audio,
-            physics: this.engine.physics
-        });
-
-        this.engine.events.emit('runtime:state', this.state);
-        this.engine.logger.info('Game runtime started.');
     }
 
     pause() {

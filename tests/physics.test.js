@@ -38,6 +38,17 @@ assert.ok(toggleWorld.getBody('toggle-player').body.position.y < -1, 'disabled c
 assert.equal(toggleWorld.setCollisionEnabled('toggle-player', true), true);
 assert.equal(toggleWorld.setCollisionEnabled('missing-body', false), false);
 
+// Friction impulses must oppose tangential motion in either direction.
+const frictionWorld = new PhysicsWorld({ gravity: { x: 0, y: 0, z: 0 } });
+frictionWorld.addBody('friction-wall', { type: 'static', friction: 1, restitution: 0 }, { shape: 'box', size: { x: 1, y: 1, z: 1 } });
+frictionWorld.addBody('friction-body', {
+    type: 'dynamic', mass: 1, friction: 1, restitution: 0, linearDamping: 0,
+    position: { x: 0.9, y: 0, z: 0 }, velocity: { x: -1, y: 0, z: -5 }
+}, { shape: 'box', size: { x: 1, y: 1, z: 1 } });
+frictionWorld.step(1 / 60);
+assert.ok(Math.abs(frictionWorld.getBody('friction-body').body.velocity.z) < 5,
+    'friction should reduce tangential speed, not accelerate sliding in the same direction');
+
 // A rotated, scaled plane must have a thin vertical collision bound.
 const groundCollider = new Collider({ shape: 'box', size: { x: 1, y: 1, z: 1 } });
 const groundHalf = groundCollider.getHalfExtents({ x: 20, y: 20, z: 1 }, { x: -Math.PI / 2, y: 0, z: 0 });
