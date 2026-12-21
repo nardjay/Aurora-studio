@@ -21,15 +21,24 @@ assert.ok(ui.some(element => element.id === 'buyValue' && element.type === 'Butt
 assert.ok(script.source.includes("part('cylinder', 'Golden pizza crust'"), 'pizzas are built from visible crust and topping pieces');
 const character = scene.entities.find(entity => entity.name === 'Pizza Chef');
 const characterScript = project.scripts.find(item => item.id === character?.scripts?.[0]);
+const characterModule = await import(`data:text/javascript;base64,${Buffer.from(characterScript.source).toString('base64')}`);
 assert.ok(character?.physics?.enabled, 'the game includes a physics-enabled player character');
 assert.deepEqual(character.scale, [0.4, 0.4, 0.4], 'the pizza chef is scaled to fit the shop');
 assert.ok(characterScript?.source.includes('api.character.getMoveDirection'), 'the character supports camera-relative movement');
+assert.equal(typeof characterModule.default.onCollision, 'function', 'the character responds to water and ladder trigger events');
+assert.ok(characterScript.source.includes('Water Swim Zone') && characterScript.source.includes('Chef Climb Zone'), 'the character has swim and climb movement states');
+assert.ok(characterScript.source.includes('Math.exp(-dt * 13)'), 'pose transitions use frame-rate independent smoothing');
+assert.ok(scene.entities.find(entity => entity.name === 'Water Swim Zone')?.physics?.collider?.isTrigger, 'the pizzeria includes a swim trigger volume');
+assert.ok(scene.entities.find(entity => entity.name === 'Chef Climb Zone')?.physics?.collider?.isTrigger, 'the pizzeria includes a climbing trigger volume');
 assert.ok(script.source.includes('api.physics.setCollisionEnabled'), 'the in-game collision toggle controls the player collider');
 assert.ok(ui.some(element => element.id === 'collisionToggle' && element.type === 'Button'), 'the game exposes a collision on/off button');
 const plot = scene.entities.find(entity => entity.name === 'Pizzeria floor');
 assert.ok(plot?.physics?.enabled, 'the factory floor has a static collider');
 assert.deepEqual(plot.physics.collider.size, [1, 1, 1], 'primitive mesh scale determines floor collider dimensions without double-scaling');
-assert.equal(project.animations.clips[0]?.name, 'Pizza Chef Idle', 'a pizza chef idle animation preset is included');
+assert.equal(project.animations.clips[0]?.name, 'Pizza Chef · Relaxed Idle', 'a pizza chef idle animation preset is included');
+for (const preset of ['Walk Cycle', 'Run Cycle', 'Swimming', 'Ladder Climb', 'Jump']) {
+    assert.ok(project.animations.clips.some(clip => clip.name.includes(preset)), `the animation library includes ${preset}`);
+}
 assert.ok(project.animations.clips[0].tracks.some(track => track.entityId === scene.entities.find(entity => entity.name === 'Head')?.id),
     'the idle preset animates the character head');
 

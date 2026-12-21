@@ -1,5 +1,5 @@
 import { generateId } from '../utils/Helpers.js';
-import { CHARACTER_SCRIPT } from './BlockCharacter.js';
+import { CHARACTER_SCRIPT } from './BlockCharacter.js?v=traversal-animation1';
 
 const tycoonSource = `export default {
     onStart(api) {
@@ -145,7 +145,7 @@ export function buildPizzaTycoonProject() {
                 { id: 'buyOven', name: 'buyOven', type: 'Button', anchor: 'Top Right', x: 18, y: 186, width: 228, height: 42, fontSize: 13, textColor: '#ffffff', color: '#557849', radius: 9, visible: true, text: '+ Open another oven  ·  $80' },
                 { id: 'collisionToggle', name: 'collisionToggle', type: 'Button', anchor: 'Top Right', x: 18, y: 236, width: 228, height: 38, fontSize: 12, textColor: '#fff1dc', color: '#463a40', radius: 9, visible: true, text: 'Chef collisions ON · toggle' },
                 { id: 'tycoon_status', name: 'Status', type: 'Label', anchor: 'Bottom Center', x: 0, y: 18, width: 520, height: 34, fontSize: 14, textColor: '#e5eefc', backgroundEnabled: true, color: '#17243c', radius: 10, visible: true, text: 'Fresh pizzas sell automatically. Upgrade the shop!' },
-                { id: 'tycoon_controls', name: 'Controls', type: 'Label', anchor: 'Bottom Left', x: 18, y: 18, width: 230, height: 24, fontSize: 11, textColor: '#9eb2d1', align: 'Left', visible: true, text: 'WASD MOVE  ·  SPACE JUMP  ·  SHIFT SPRINT' }
+                { id: 'tycoon_controls', name: 'Movement', type: 'Label', anchor: 'Bottom Left', x: 18, y: 18, width: 285, height: 24, fontSize: 11, textColor: '#ffe4c2', align: 'Left', visible: true, text: 'WASD MOVE  ·  SPACE JUMP  ·  SHIFT SPRINT' }
             ]
         },
         entities: []
@@ -196,6 +196,27 @@ export function buildPizzaTycoonProject() {
     block('Order pickup sign', [7.0, 1.2, 0], [0.28, 1.2, 2.1], '#f2cb83');
     block('Pizzeria sign board', [0, 2.2, -6.25], [5.8, 1.1, 0.28], '#f1d6a4', { emissive: '#85502c', emissiveIntensity: 0.22 });
     block('Pizzeria sign accent', [0, 2.78, -6.25], [3.8, 0.07, 0.34], '#b94b39', { emissive: '#7f221c', emissiveIntensity: 0.55 });
+
+    // A shallow playable pool makes swimming an in-world movement mode.
+    block('Pool coping', [5.35, -0.04, 5.05], [4.15, 0.16, 3.05], '#e6c58d');
+    block('Water Pool', [5.35, 0.055, 5.05], [3.86, 0.06, 2.76], '#43b9d0', { emissive: '#16798e', emissiveIntensity: 0.42 });
+    for (const z of [4.45, 5.05, 5.65]) {
+        block('Pool light ripple', [5.35, 0.092, z], [3.3, 0.012, 0.035], '#a1f1ec', { emissive: '#45c8cf', emissiveIntensity: 0.72 });
+    }
+    add('cube', 'Water Swim Zone', [5.35, 1.1, 5.05], [3.86, 2.45, 2.76], {
+        visible: false, physics: { enabled: true, type: 'static', useGravity: false,
+            collider: { shape: 'box', isTrigger: true, size: [1, 1, 1], offset: [0, 0, 0] } }
+    });
+
+    // Brass ladder leads to a small storage loft; entering its sensor enables climbing.
+    block('Storage loft', [3.9, 2.65, -5.1], [3.6, 0.3, 1.75], '#9b7051', { physics: staticCollider() });
+    block('Loft front trim', [3.9, 2.82, -4.22], [3.65, 0.12, 0.12], '#e1b765');
+    for (const x of [3.35, 4.45]) block('Ladder brass rail', [x, 1.42, -3.94], [0.12, 2.9, 0.14], '#d39c52');
+    for (let y = 0.25; y < 2.9; y += 0.42) block('Ladder rung', [3.9, y, -3.94], [1.18, 0.1, 0.16], '#e5bd73');
+    add('cube', 'Chef Climb Zone', [3.9, 1.55, -3.92], [1.55, 3.1, 1.15], {
+        visible: false, physics: { enabled: true, type: 'static', useGravity: false,
+            collider: { shape: 'box', isTrigger: true, size: [1, 1, 1], offset: [0, 0, 0] } }
+    });
     add('directionalLight', 'Pizza Shop Lighting', [7, 12, 6], [1, 1, 1], {
         rotation: [-48, 28, 0], light: { color: '#ffe0b0', intensity: 2.1, castShadow: true }, castShadow: true
     });
@@ -216,46 +237,84 @@ export function buildPizzaTycoonProject() {
             collider: { shape: 'box', size: [3.9, 5.2, 1.1], offset: [0, -0.1, 0], isTrigger: false }
         }
     });
-    const skin = '#f2be78', shirt = '#b74336', pants = '#465347', dark = '#202432';
-    const characterPart = (name, parentId, position, scale, color) => add('cube', name, position, scale, {
-        parentId, material: { color, roughness: 0.72, metalness: 0.04 }, castShadow: true, receiveShadow: true
+    const skin = '#edbd91', shirt = '#b74336', pants = '#465347', dark = '#33262a';
+    const characterPart = (name, parentId, position, scale, color, type = 'cube') => add(type, name, position, scale, {
+        parentId, material: { color, roughness: 0.68, metalness: 0.03 }, castShadow: true, receiveShadow: true
     });
-    const torso = characterPart('Torso', character.id, [0, 0, 0], [2, 1.9, 1], shirt);
-    characterPart('Apron', character.id, [0, -0.15, 0.53], [1.35, 1.45, 0.12], '#f2e6cb');
-    const head = characterPart('Head', character.id, [0, 1.6, 0], [1.25, 1.2, 1.1], skin);
-    characterPart('Chef Hat Band', character.id, [0, 2.23, 0], [1.35, 0.2, 1.15], '#fff5dc');
-    characterPart('Chef Hat', character.id, [0, 2.48, 0], [0.95, 0.42, 0.92], '#fff5dc');
-    characterPart('Left Eye', character.id, [-0.23, 1.72, 0.57], [0.13, 0.19, 0.06], dark);
-    characterPart('Right Eye', character.id, [0.23, 1.72, 0.57], [0.13, 0.19, 0.06], dark);
-    characterPart('Smile', character.id, [0, 1.39, 0.57], [0.4, 0.07, 0.06], dark);
+    const torso = characterPart('Torso', character.id, [0, 0, 0], [1.9, 1.8, 0.92], shirt);
+    characterPart('Chef neckerchief', character.id, [0, 0.8, 0.5], [1.05, 0.3, 0.12], '#f2d8a3');
+    characterPart('Apron', character.id, [0, -0.17, 0.52], [1.4, 1.42, 0.12], '#f2e6cb');
+    characterPart('Apron pocket', character.id, [0, -0.47, 0.6], [0.62, 0.42, 0.08], '#d7c9a8');
+    characterPart('Apron strap left', character.id, [-0.47, 0.57, 0.53], [0.13, 0.56, 0.09], '#f7edda');
+    characterPart('Apron strap right', character.id, [0.47, 0.57, 0.53], [0.13, 0.56, 0.09], '#f7edda');
+    const head = characterPart('Head', character.id, [0, 1.63, 0], [1.18, 1.25, 1.05], skin, 'sphere');
+    characterPart('Chef Hat Band', character.id, [0, 2.29, 0], [1.25, 0.19, 1.08], '#fff8e9');
+    characterPart('Chef Hat Puff', character.id, [0, 2.53, 0], [0.84, 0.48, 0.78], '#fff8e9', 'sphere');
+    characterPart('Left Eye', character.id, [-0.22, 1.73, 0.49], [0.1, 0.13, 0.06], dark, 'sphere');
+    characterPart('Right Eye', character.id, [0.22, 1.73, 0.49], [0.1, 0.13, 0.06], dark, 'sphere');
+    characterPart('Nose', character.id, [0, 1.54, 0.56], [0.13, 0.16, 0.12], '#e6a77c', 'sphere');
+    characterPart('Smile', character.id, [0, 1.34, 0.51], [0.29, 0.055, 0.045], '#713e3c');
+    characterPart('Left Brow', character.id, [-0.22, 1.9, 0.49], [0.2, 0.045, 0.05], '#754936');
+    characterPart('Right Brow', character.id, [0.22, 1.9, 0.49], [0.2, 0.045, 0.05], '#754936');
+    for (const y of [0.25, -0.05, -0.35]) characterPart('Brass coat button', character.id, [0, y, 0.49], [0.09, 0.09, 0.04], '#e7bd66', 'sphere');
+    const armJoints = [], legJoints = [];
     for (const [side, sign] of [['Left', -1], ['Right', 1]]) {
-        const shoulder = add('group', side + ' Shoulder', [sign * 1.45, 0.9, 0], [1, 1, 1], { parentId: character.id });
-        characterPart(side + ' Arm', shoulder.id, [0, -0.95, 0], [0.9, 1.9, 1], skin);
-        const hip = add('group', side + ' Hip', [sign * 0.5, -0.95, 0], [1, 1, 1], { parentId: character.id });
-        characterPart(side + ' Leg', hip.id, [0, -0.95, 0], [0.96, 1.9, 1], pants);
+        const shoulder = add('group', side + ' Shoulder', [sign * 1.34, 0.82, 0], [1, 1, 1], { parentId: character.id });
+        armJoints.push(shoulder);
+        characterPart(side + ' Sleeve', shoulder.id, [0, -0.35, 0], [0.72, 0.9, 0.82], shirt, 'sphere');
+        characterPart(side + ' Arm', shoulder.id, [0, -1.05, 0], [0.62, 1.15, 0.66], skin, 'sphere');
+        characterPart(side + ' Cuff', shoulder.id, [0, -0.72, 0], [0.65, 0.16, 0.68], '#f2e6cb');
+        characterPart(side + ' Hand', shoulder.id, [0, -1.58, 0.03], [0.42, 0.34, 0.4], skin, 'sphere');
+        const hip = add('group', side + ' Hip', [sign * 0.48, -0.82, 0], [1, 1, 1], { parentId: character.id });
+        legJoints.push(hip);
+        characterPart(side + ' Trouser leg', hip.id, [0, -0.62, 0], [0.78, 1.2, 0.8], pants);
+        characterPart(side + ' Shoe', hip.id, [0, -1.26, 0.13], [0.92, 0.36, 1.3], '#342a2a');
+        characterPart(side + ' Shoe sole', hip.id, [0, -1.4, 0.14], [0.98, 0.1, 1.34], '#d0a560');
     }
 
     const script = { id: scriptId, name: 'PizzaTycoon.js', source: tycoonSource, updatedAt: Date.now() };
     const characterScript = { id: characterScriptId, name: 'BlockCharacter.js', source: CHARACTER_SCRIPT, updatedAt: Date.now() };
-    const idleClipId = generateId('clip');
-    const animations = {
-        activeClipId: idleClipId,
-        clips: [{
-            id: idleClipId, name: 'Pizza Chef Idle', duration: 2.4, loop: true,
-            tracks: [
-                { entityId: head.id, property: 'rotation', keyframes: [
-                    { time: 0, value: [0, -3, 0] }, { time: 0.6, value: [0, 3, 2] },
-                    { time: 1.2, value: [0, 0, 0] }, { time: 1.8, value: [0, -2, -2] },
-                    { time: 2.4, value: [0, -3, 0] }
-                ] },
-                { entityId: torso.id, property: 'rotation', keyframes: [
-                    { time: 0, value: [0, 0, 0] }, { time: 0.6, value: [0, 1.5, 0] },
-                    { time: 1.2, value: [0, 0, 0] }, { time: 1.8, value: [0, -1.5, 0] },
-                    { time: 2.4, value: [0, 0, 0] }
-                ] }
-            ]
-        }]
+    const makeClip = (name, duration, loop, jointAngles, torsoAngles = [0, 0, 0, 0, 0]) => {
+        const times = [0, duration * 0.25, duration * 0.5, duration * 0.75, duration];
+        const tracks = [];
+        const addTrack = (entityId, angles) => tracks.push({ entityId, property: 'rotation', keyframes: times.map((time, i) => ({ time, value: [angles[i], 0, 0] })) });
+        addTrack(torso.id, torsoAngles);
+        addTrack(head.id, [0, 2, 0, -2, 0]);
+        for (let i = 0; i < 2; i++) {
+            const left = i === 0;
+            addTrack(armJoints[i].id, jointAngles.arm(left));
+            addTrack(legJoints[i].id, jointAngles.leg(left));
+        }
+        return { id: generateId('clip'), name, duration, loop, tracks };
     };
+    const idleClip = makeClip('Pizza Chef · Relaxed Idle', 2.4, true, {
+        arm: left => left ? [0, -3, 0, 3, 0] : [0, 3, 0, -3, 0],
+        leg: () => [0, 0, 0, 0, 0]
+    }, [0, 1, 0, -1, 0]);
+    const animationClips = [
+        idleClip,
+        makeClip('Pizza Chef · Walk Cycle', 0.8, true, {
+            arm: left => left ? [-26, 26, -26, 26, -26] : [26, -26, 26, -26, 26],
+            leg: left => left ? [28, -28, 28, -28, 28] : [-28, 28, -28, 28, -28]
+        }, [0, 2, 0, 2, 0]),
+        makeClip('Pizza Chef · Run Cycle', 0.56, true, {
+            arm: left => left ? [-46, 46, -46, 46, -46] : [46, -46, 46, -46, 46],
+            leg: left => left ? [42, -42, 42, -42, 42] : [-42, 42, -42, 42, -42]
+        }, [-4, 5, -4, 5, -4]),
+        makeClip('Pizza Chef · Swimming', 1.1, true, {
+            arm: left => left ? [-38, 20, -38, 20, -38] : [20, -38, 20, -38, 20],
+            leg: left => left ? [18, -18, 18, -18, 18] : [-18, 18, -18, 18, -18]
+        }, [-8, -4, -8, -4, -8]),
+        makeClip('Pizza Chef · Ladder Climb', 0.95, true, {
+            arm: left => left ? [-52, -10, -52, -10, -52] : [-10, -52, -10, -52, -10],
+            leg: left => left ? [28, -24, 28, -24, 28] : [-24, 28, -24, 28, -24]
+        }, [-5, -2, -5, -2, -5]),
+        makeClip('Pizza Chef · Jump', 0.7, false, {
+            arm: () => [-52, -58, -45, -8, 0],
+            leg: left => left ? [-8, -16, 12, 8, 0] : [-8, 12, -16, 8, 0]
+        }, [-10, -12, 4, 2, 0])
+    ];
+    const animations = { activeClipId: idleClip.id, clips: animationClips };
     return {
         id: generateId('proj'), name: 'Pizza Tycoon', activeSceneId: scene.id,
         scenes: [scene], scripts: [script, characterScript], animations,

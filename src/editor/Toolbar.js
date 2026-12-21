@@ -5,7 +5,7 @@ import { SceneTools } from './SceneTools.js?v=scene22';
 
 import { escapeHtml, downloadText } from '../utils/Helpers.js';
 import { icon } from './Icons.js';
-import { createBlockCharacter } from '../core/BlockCharacter.js?v=player3';
+import { createBlockCharacter } from '../core/BlockCharacter.js?v=traversal-animation1';
 import { ModelTools } from './ModelTools.js?v=scene23';
 
 export class Toolbar {
