@@ -109,7 +109,8 @@ export class StudioMenu {
                 '<button class="script-small-btn" data-action="preview">Toggle UI preview</button></div>'],
             ['Help', '<div class="settings-help">' + [
                 ['Move / rotate / scale','1 / 2 / 3'],['Focus selection','F'],['Save project','Ctrl + S'],
-                ['Undo / redo','Ctrl + Z / Y'],['Orbit camera','Right-drag'],['Fly camera','Right mouse + WASD']
+                ['Undo / redo','Ctrl + Z / Y'],['Orbit camera','Right mouse + drag'],['Pan / zoom','Middle mouse / wheel'],
+                ['Fly camera','Right mouse + WASD'],['Faster fly','Hold Shift'],['Camera views','Numpad 1 / 3 / 7']
             ].map(([label,key]) => '<div><span>' + label + '</span><kbd>' + key + '</kbd></div>').join('') +
                 '<p>Home → JSON edits or loads scenes. Export ZIP backs up a project. Export Game creates a web package.</p></div>']
         ];

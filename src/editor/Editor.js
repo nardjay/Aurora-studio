@@ -1,17 +1,17 @@
 import { CHARACTER_SCRIPT_TEMPLATE, DEFAULT_SCRIPT_TEMPLATE } from '../scripting/ScriptManager.js?v=ui20';
 import { ProfilerPanel } from './ProfilerPanel.js?v=perf16';
 import { ExplorerClipboard } from './ExplorerClipboard.js?v=clipboard10';
-import { StudioMenu } from './StudioMenu.js?v=scene22';
+import { StudioMenu } from './StudioMenu.js?v=nav26';
 import { icon } from './Icons.js';
 /**
  * Editor.js - Master editor shell connecting toolbar, viewport, hierarchy, inspector, bottom drawer, shortcuts, and modals.
  */
 
-import { Viewport } from './Viewport.js?v=character5';
+import { Viewport } from './Viewport.js?v=nav26';
 import { HierarchyPanel } from './Hierarchy.js?v=ui21';
 import { InspectorPanel } from './Inspector.js?v=ui23';
 import { AssetBrowser } from './AssetBrowser.js?v=studio3';
-import { Toolbox } from './Toolbox.js?v=ui25';
+import { Toolbox } from './Toolbox.js?v=toolbox26';
 import { Toolbar } from './Toolbar.js?v=scene23';
 import { ScriptEditorPanel } from './ScriptEditor.js?v=ui21';
 import { AnimationPanel } from './AnimationPanel.js';
@@ -83,6 +83,8 @@ export class Editor {
 
     _bindShortcuts() {
         window.addEventListener('keydown', (e) => {
+            // While RMB navigation is active, W/A/S/D/Q/E/Shift belong to the camera, not editor hotkeys.
+            if (this.engine.editorCamera.flying) return;
             if (document.querySelector('.studio-dialog-backdrop, .explorer-menu-backdrop')) return;
             if (isEditableElement(e.target)) return;
             if (this.engine.runtime.state === 'stopped' && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'i' && !e.shiftKey) {
@@ -101,6 +103,12 @@ export class Editor {
                 return;
             }
             if (this.engine.runtime.state !== 'stopped') return;
+            const viewPresets = { Numpad1: 'front', Numpad3: 'right', Numpad7: 'top', Numpad5: 'iso' };
+            if (viewPresets[e.code]) {
+                e.preventDefault();
+                this.engine.editorCamera.setViewPreset(viewPresets[e.code]);
+                return;
+            }
 
             if (e.key === 'F2' && this.selectedIds.length) {
                 e.preventDefault();
@@ -406,7 +414,8 @@ export class Editor {
         } else if (this.activeBottomTab === 'animation') {
             this.animationPanel = new AnimationPanel(body, this.engine, this);
         } else if (this.activeBottomTab === 'toolbox') {
-            this.toolbox = new Toolbox(body, this.engine, this);
+            if (this.toolbox) this.toolbox.render();
+            else this.toolbox = new Toolbox(body, this.engine, this);
         } else if (this.activeBottomTab === 'console') {
             this._renderConsole();
         }

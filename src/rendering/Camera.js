@@ -29,9 +29,17 @@ export class EditorCamera {
         this.controls = new OrbitControls(this.active, domElement);
         this.controls.enableDamping = true;
         this.controls.dampingFactor = 0.08;
+        this.controls.screenSpacePanning = true;
+        this.controls.zoomToCursor = true;
+        this.controls.minZoom = 0.05;
+        this.controls.maxZoom = 100;
+        this.controls.rotateSpeed = 0.85;
+        this.controls.panSpeed = 0.9;
+        this.controls.zoomSpeed = 1;
         this.controls.target.set(0, 0.8, 0);
         this.controls.maxDistance = 500;
-        this.controls.minDistance = 0.2;
+        this.controls.minDistance = 0.15;
+        // Studio navigation: RMB orbit, MMB pan, wheel zoom; left click stays available for selection/gizmos.
         this.controls.mouseButtons.LEFT = null;
         this.controls.mouseButtons.MIDDLE = THREE.MOUSE.PAN;
         this.controls.mouseButtons.RIGHT = THREE.MOUSE.ROTATE;
@@ -43,6 +51,7 @@ export class EditorCamera {
         this._pointerDown = e => { if (e.button === 2 && this.controls.enabled) this.flying = true; };
         this._pointerUp = e => { if (e.button === 2) { this.flying = false; this.flyKeys.clear(); } };
         this._blur = () => { this.flying = false; this.flyKeys.clear(); };
+        this._contextMenu = e => { if (this.controls.enabled) e.preventDefault(); };
         this._keyDown = e => {
             if (!this.flying || !this.controls.enabled) return;
             if (['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','ShiftLeft','ShiftRight'].includes(e.code)) {
@@ -52,6 +61,7 @@ export class EditorCamera {
         };
         this._keyUp = e => this.flyKeys.delete(e.code);
         domElement.addEventListener('pointerdown', this._pointerDown);
+        domElement.addEventListener('contextmenu', this._contextMenu);
         window.addEventListener('pointerup', this._pointerUp);
         window.addEventListener('keydown', this._keyDown);
         window.addEventListener('keyup', this._keyUp);
@@ -65,10 +75,12 @@ export class EditorCamera {
 
         const prevPos = this.active.position.clone();
         const prevTarget = this.controls.target.clone();
+        const prevUp = this.active.up.clone();
 
         this.mode = mode;
         this.active = mode === 'perspective' ? this.perspective : this.orthographic;
         this.active.position.copy(prevPos);
+        this.active.up.copy(prevUp);
         this.active.lookAt(prevTarget);
 
         this.controls.object = this.active;
@@ -91,7 +103,10 @@ export class EditorCamera {
     focusOnObject(object3D) {
         if (!object3D) {
             this.controls.target.set(0, 0, 0);
+            this.active.up.set(0, 1, 0);
             this.active.position.set(8, 6, 10);
+            if (this.active.isOrthographicCamera) this.active.zoom = 1;
+            this.active.updateProjectionMatrix();
             this.controls.update();
             return;
         }
@@ -106,23 +121,34 @@ export class EditorCamera {
             box.getSize(size);
         }
         const maxDim = Math.max(size.x, size.y, size.z, 1);
-        const dist = maxDim * 2.4;
         const dir = new THREE.Vector3().subVectors(this.active.position, this.controls.target).normalize();
         if (dir.lengthSq() < 0.001) dir.set(1, 0.7, 1).normalize();
         this.controls.target.copy(center);
-        this.active.position.copy(center).addScaledVector(dir, dist);
+        if (this.active.isOrthographicCamera) {
+            this.active.zoom = THREE.MathUtils.clamp(this.frustumSize / (maxDim * 1.35), 0.1, 20);
+            this.active.updateProjectionMatrix();
+        } else {
+            const verticalFov = THREE.MathUtils.degToRad(this.active.fov);
+            const horizontalFov = 2 * Math.atan(Math.tan(verticalFov / 2) * this.active.aspect);
+            const fitFov = Math.max(0.15, Math.min(verticalFov, horizontalFov));
+            const dist = (maxDim * 0.5 / Math.sin(fitFov / 2)) * 1.2;
+            this.active.position.copy(center).addScaledVector(dir, Math.max(dist, 0.5));
+        }
         this.controls.update();
     }
 
     setViewPreset(preset) {
         const target = this.controls.target.clone();
         const dist = Math.max(2, this.active.position.distanceTo(target));
+        this.active.up.set(0, 1, 0);
         switch (preset) {
             case 'front':
                 this.active.position.copy(target).add(new THREE.Vector3(0, 0, dist));
                 break;
             case 'top':
-                this.active.position.copy(target).add(new THREE.Vector3(0, dist, 0.01));
+                // Avoid the lookAt singularity when the camera direction is parallel to world-up.
+                this.active.up.set(0, 0, -1);
+                this.active.position.copy(target).add(new THREE.Vector3(0, dist, 0));
                 break;
             case 'right':
                 this.active.position.copy(target).add(new THREE.Vector3(dist, 0, 0));
@@ -132,6 +158,7 @@ export class EditorCamera {
                 this.active.position.copy(target).add(new THREE.Vector3(dist * 0.65, dist * 0.5, dist * 0.75));
                 break;
         }
+        this.active.lookAt(target);
         this.controls.update();
     }
 
@@ -157,6 +184,7 @@ export class EditorCamera {
 
     dispose() {
         this.domElement.removeEventListener('pointerdown', this._pointerDown);
+        this.domElement.removeEventListener('contextmenu', this._contextMenu);
         window.removeEventListener('pointerup', this._pointerUp);
         window.removeEventListener('keydown', this._keyDown);
         window.removeEventListener('keyup', this._keyUp);

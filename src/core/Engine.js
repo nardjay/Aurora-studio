@@ -11,7 +11,7 @@ import { UndoManager } from './UndoManager.js';
 import { SceneManager } from './SceneManager.js?v=prism15';
 import { ProjectManager } from './ProjectManager.js?v=scene24';
 import { Renderer } from '../rendering/Renderer.js';
-import { EditorCamera } from '../rendering/Camera.js?v=ui19';
+import { EditorCamera } from '../rendering/Camera.js?v=nav26';
 import { LightingSystem } from '../rendering/Lighting.js?v=lighting10';
 import { PhysicsWorld } from '../physics/PhysicsWorld.js?v=character17';
 import { ScriptManager } from '../scripting/ScriptManager.js?v=prism16';

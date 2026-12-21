@@ -2,8 +2,8 @@
  * main.js - Bootstraps Aurora 3D Engine and connects the editor UI.
  */
 
-import { Engine } from './core/Engine.js?v=ui23';
-import { Editor } from './editor/Editor.js?v=ui25';
+import { Engine } from './core/Engine.js?v=nav26';
+import { Editor } from './editor/Editor.js?v=nav26';
 
 async function bootstrap() {
     const viewportContainer = document.getElementById('viewport-container');
