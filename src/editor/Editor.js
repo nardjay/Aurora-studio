@@ -1,7 +1,7 @@
 import { CHARACTER_SCRIPT_TEMPLATE, DEFAULT_SCRIPT_TEMPLATE } from '../scripting/ScriptManager.js?v=ui23';
 import { ProfilerPanel } from './ProfilerPanel.js?v=perf16';
 import { ExplorerClipboard } from './ExplorerClipboard.js?v=clipboard10';
-import { StudioMenu } from './StudioMenu.js?v=nav26';
+import { StudioMenu } from './StudioMenu.js?v=tycoon1';
 import { icon } from './Icons.js';
 /**
  * Editor.js - Master editor shell connecting toolbar, viewport, hierarchy, inspector, bottom drawer, shortcuts, and modals.

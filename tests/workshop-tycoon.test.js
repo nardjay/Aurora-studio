@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import { buildWorkshopTycoonProject } from '../src/core/WorkshopTycoonProject.js';
+
+const project = buildWorkshopTycoonProject();
+const scene = project.scenes[0];
+const controller = scene.entities.find(entity => entity.name === 'Tycoon Controller');
+const script = project.scripts.find(item => item.id === controller?.scripts?.[0]);
+const ui = scene.settings.uiElements;
+
+assert.equal(project.name, 'Workshop Tycoon');
+assert.ok(scene.entities.length >= 60, 'the sample includes a built factory scene');
+assert.ok(controller, 'the runtime controller exists in the scene');
+assert.ok(script?.source.includes('api.spawnObject'), 'the game exercises runtime object spawning');
+assert.ok(script?.source.includes('api.destroyObject'), 'the game cleans up sold products');
+assert.ok(script?.source.includes("api.ui.onClick('buySpeed'"), 'the shop uses runtime UI click events');
+assert.ok(ui.some(element => element.name === 'Cash'), 'the game includes a cash HUD');
+assert.ok(ui.some(element => element.id === 'buyDropper' && element.type === 'Button'), 'the game includes a dropper purchase button');
+assert.ok(ui.some(element => element.id === 'buyValue' && element.type === 'Button'), 'the game includes a product value upgrade');
+const character = scene.entities.find(entity => entity.name === 'Factory Worker');
+const characterScript = project.scripts.find(item => item.id === character?.scripts?.[0]);
+assert.ok(character?.physics?.enabled, 'the game includes a physics-enabled player character');
+assert.ok(characterScript?.source.includes('api.character.getMoveDirection'), 'the character supports camera-relative movement');
+assert.equal(project.animations.clips[0]?.name, 'Factory Worker Idle', 'an idle animation preset is included');
+assert.ok(project.animations.clips[0].tracks.some(track => track.entityId === scene.entities.find(entity => entity.name === 'Head')?.id),
+    'the idle preset animates the character head');
+
+console.log('PASS workshop-tycoon.test.js');

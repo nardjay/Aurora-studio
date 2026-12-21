@@ -408,7 +408,9 @@ button.game-ui-element { pointer-events: auto; cursor: pointer; }
 .create-script-form .menu-footer { margin-top: 6px; }
 .script-name-error { color: #ff9b9b; font-size: 12px; }
 
-.prism-create { margin-bottom: 14px; }
+.menu-sample-projects { display: flex; gap: 8px; margin-bottom: 14px; }
+.menu-sample-projects .script-small-btn { flex: 1; margin: 0; }
+.tycoon-create { border-color: #27745a; color: #a5f3d0; }
 
 /* Explorer icon colors and profiler */
 .hier-icon[data-icon-kind=part], .hier-script .ui-icon { color: var(--explorer-part, #83baff); }

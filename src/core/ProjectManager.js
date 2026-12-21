@@ -1,4 +1,5 @@
 import { buildPrismRunProject } from './PrismRunProject.js';
+import { buildWorkshopTycoonProject } from './WorkshopTycoonProject.js';
 /**
  * ProjectManager.js - Manages local projects, scenes, scripts, and assets via ProjectStorage.
  */
@@ -166,6 +167,13 @@ export class ProjectManager {
 
     async createPrismRunProject() {
         const project = buildPrismRunProject();
+        await this.storage.saveProject(project);
+        await this.openProject(project.id);
+        return project;
+    }
+
+    async createWorkshopTycoonProject() {
+        const project = buildWorkshopTycoonProject();
         await this.storage.saveProject(project);
         await this.openProject(project.id);
         return project;
