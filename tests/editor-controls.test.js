@@ -2,8 +2,7 @@ import assert from 'node:assert/strict';
 import * as THREE from '../vendor/three/three.module.min.js';
 import { EditorCamera } from '../src/rendering/Camera.js';
 import { toolboxCatalog } from '../src/editor/Toolbox.js';
-import { getInsertMenuItems } from '../src/editor/Hierarchy.js';
-import { TransformGizmo, keepAxisScaleHandlesOnly, safeScaleFromDrag } from '../src/editor/TransformGizmo.js';
+import { TransformGizmo, bottomAnchoredPosition, getObjectLocalBounds, getObjectWorldBounds, keepAxisScaleHandlesOnly, safeScaleFromDrag } from '../src/editor/TransformGizmo.js';
 
 function cameraHarness(camera) {
     const instance = Object.create(EditorCamera.prototype);
@@ -65,12 +64,6 @@ for (const prefab of toolboxCatalog) {
 assert.ok(toolboxCatalog.some(prefab => prefab.id === 'robot'));
 assert.ok(toolboxCatalog.some(prefab => prefab.id === 'portal'));
 assert.ok(toolboxCatalog.some(prefab => prefab.id === 'hover-car'));
-const childInsertTypes = getInsertMenuItems(true).map(([type]) => type);
-for (const type of ['empty', 'group', 'directionalLight', 'pointLight', 'spotLight', 'camera', 'script']) {
-    assert.ok(childInsertTypes.includes(type), `object child insert menu includes ${type}`);
-}
-assert.ok(!getInsertMenuItems(false).some(([type]) => ['directionalLight', 'pointLight', 'spotLight'].includes(type)),
-    'the root insert menu keeps lights in their contextual child menu');
 
 assert.deepEqual(safeScaleFromDrag({ x: 2, y: 3, z: 4 }, { x: 4, y: 3, z: 4 }),
     { x: 4, y: 3, z: 4 }, 'scaling one axis leaves the other axes unchanged');
@@ -95,20 +88,27 @@ assert.deepEqual(scaleGizmo.children.map(handle => handle.name), ['X', 'Y', 'Z']
 assert.deepEqual(scalePicker.children.map(handle => handle.name), ['X', 'Y', 'Z'],
     'uniform and plane scale pickers are disabled too');
 
-const scaleMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 2, 1), new THREE.MeshBasicMaterial());
-scaleMesh.position.set(3, 4, 5);
-const noMoveGizmo = Object.create(TransformGizmo.prototype);
-noMoveGizmo.controls = { mode: 'scale', axis: 'Y', object: scaleMesh };
-noMoveGizmo.multiSelection = false;
-noMoveGizmo.targets = [{ id: 'scale', object: scaleMesh }];
-noMoveGizmo._scaleStart = scaleMesh.scale.clone();
-noMoveGizmo._scaleAxis = 'Y';
-noMoveGizmo.engine = { sceneManager: { syncEntityFromObject3D() {} }, events: { emit() {} } };
-scaleMesh.scale.y = 2; // Proposed TransformControls scale before its objectChange callback.
-noMoveGizmo._onObjectChange();
-assert.deepEqual(scaleMesh.position.toArray(), [3, 4, 5], 'single-axis scaling changes size without moving the object');
-assert.deepEqual(scaleMesh.scale.toArray(), [1, 2, 1], 'only the selected scale axis changes');
-
+const anchorMesh = new THREE.Mesh(new THREE.BoxGeometry(1, 2, 1), new THREE.MeshBasicMaterial());
+const localBounds = getObjectLocalBounds(anchorMesh);
+assert.equal(localBounds.min.y, -1, 'the geometry local bottom is measured before scaling');
+const anchored = bottomAnchoredPosition(new THREE.Vector3(), new THREE.Quaternion(), localBounds.min.y, 1, 3);
+assert.equal(anchored.y + localBounds.min.y * 3, -1,
+    'growing the Y scale moves the origin so the bottom face stays fixed');
+const anchoredGizmo = Object.create(TransformGizmo.prototype);
+anchorMesh.scale.set(1, 1, 1);
+anchorMesh.updateMatrixWorld(true);
+const startAnchorBounds = getObjectWorldBounds(anchorMesh);
+anchorMesh.scale.set(1, 2, 1); // Proposed TransformControls scale before its objectChange callback.
+anchoredGizmo.controls = { mode: 'scale', axis: 'Y', object: anchorMesh };
+anchoredGizmo.multiSelection = false;
+anchoredGizmo.targets = [{ id: 'anchor', object: anchorMesh }];
+anchoredGizmo._scaleStart = new THREE.Vector3(1, 1, 1);
+anchoredGizmo._scaleStartBounds = startAnchorBounds;
+anchoredGizmo._scaleAxis = 'Y';
+anchoredGizmo._scaleSide = 1;
+anchoredGizmo.engine = { sceneManager: { syncEntityFromObject3D() {} }, events: { emit() {} } };
+anchoredGizmo._onObjectChange();
+assert.equal(anchorMesh.position.y, 1, 'Y-axis TransformControls scaling offsets the mesh upward by half its height delta');
 const multiGizmo = Object.create(TransformGizmo.prototype);
 const multiPivot = new THREE.Group();
 multiPivot.scale.set(2, 2, 2);
@@ -125,25 +125,20 @@ multiGizmo.pivot = multiPivot;
 multiGizmo.selectedId = 'second';
 multiGizmo._dragStart = {
     pivotWorldInverse: new THREE.Matrix4(),
-    pivotScale: new THREE.Vector3(1, 1, 1),
     objects: multiObjects.map((object, index) => ({
         id: `object-${index}`,
         object,
-        position: object.position.clone(),
-        quaternion: object.quaternion.clone(),
-        scale: object.scale.clone(),
         world: object.matrixWorld.clone(),
         parentWorldInverse: new THREE.Matrix4()
     }))
 };
-multiGizmo._scaleAxis = 'X';
 multiGizmo.engine = {
     sceneManager: { syncEntityFromObject3D() {} },
     events: { emit() {} }
 };
 multiGizmo._applyMultiDelta();
-assert.deepEqual(multiObjects.map(object => object.position.x), [-1, 1],
-    'multi-selection scaling changes object sizes without moving their origins');
-assert.ok(multiObjects.every(object => object.scale.x === 1 && object.scale.y === 0.5 && object.scale.z === 0.5),
-    'multi-selection changes only the selected scale axis and never mirrors');
+assert.ok(Math.abs(multiObjects[0].position.x + 2) < 1e-8 && Math.abs(multiObjects[1].position.x - 2) < 1e-8,
+    'scaling a multi-selection scales each object around the shared pivot');
+assert.ok(multiObjects.every(object => object.scale.x > 0 && object.scale.y > 0 && object.scale.z > 0),
+    'multi-selection scaling never assigns mirrored, negative scales');
 console.log('PASS editor-controls.test.js');

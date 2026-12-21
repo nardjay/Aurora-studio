@@ -454,13 +454,41 @@ async function boot() {
         }
     }
 
-    function setScaleWithoutMoving(id, x, y, z) {
+    function shiftByWorldDelta(object, delta) {
+        if (!object.parent) object.position.add(delta);
+        else {
+            object.parent.updateWorldMatrix(true, false);
+            const worldStart = object.getWorldPosition(new THREE.Vector3());
+            const localStart = object.parent.worldToLocal(worldStart.clone());
+            const localEnd = object.parent.worldToLocal(worldStart.clone().add(delta));
+            object.position.add(localEnd.sub(localStart));
+        }
+        object.updateMatrix();
+        object.updateMatrixWorld(true);
+    }
+    function setScaleAnchored(id, x, y, z) {
         const object = objMap.get(id), entity = entityMap.get(id);
         if (!object || !entity) return false;
         const positive = value => Number.isFinite(Number(value)) ? Math.max(0.001, Math.abs(Number(value))) : 0.001;
         const scale = [positive(x), positive(y), positive(z)];
+        const axes = ['x', 'y', 'z'].filter((axis, index) => scale[index] !== object.scale[axis]);
+        if (axes.length) object.updateWorldMatrix(true, true);
+        const oldBounds = axes.length ? new THREE.Box3().setFromObject(object) : null;
         object.scale.set(...scale);
+        object.updateMatrix();
+        object.updateMatrixWorld(true);
+        if (oldBounds && !oldBounds.isEmpty()) {
+            object.updateWorldMatrix(true, true);
+            const newBounds = new THREE.Box3().setFromObject(object);
+            for (const axis of axes) {
+                const delta = oldBounds.min[axis] - newBounds.min[axis];
+                const worldDelta = new THREE.Vector3();
+                worldDelta[axis] = delta;
+                shiftByWorldDelta(object, worldDelta);
+            }
+        }
         entity.scale = scale;
+        entity.position = object.position.toArray();
         return true;
     }
 
@@ -640,7 +668,7 @@ async function boot() {
                     },
                     setRotation: (x,y,z,id=ent.id) => { const o = objMap.get(id); if (o) o.rotation.set(x*DEG2RAD,y*DEG2RAD,z*DEG2RAD); },
                     getRotation: (id=ent.id) => { const o = objMap.get(id); return o ? {x:o.rotation.x/DEG2RAD,y:o.rotation.y/DEG2RAD,z:o.rotation.z/DEG2RAD} : {x:0,y:0,z:0}; },
-                    setScale: (x,y,z,id=ent.id) => setScaleWithoutMoving(id, x, y, z),
+                    setScale: (x,y,z,id=ent.id) => setScaleAnchored(id, x, y, z),
                     getContacts: (id=ent.id) => physics.getContacts(id),
                     applyForce: (x,y,z,id=ent.id) => physics.getBody(id)?.body.applyForce(x,y,z),
                     getPosition: (id = ent.id) => { const o = objMap.get(id); return o ? { x: o.position.x, y: o.position.y, z: o.position.z } : { x:0,y:0,z:0 }; },
