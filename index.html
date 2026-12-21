@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; media-src 'self' blob:; connect-src 'self' blob:; worker-src 'self' blob:; font-src 'self' data:; object-src 'none'; base-uri 'self'" />
+    <title>Aurora Studio</title>
+    <link rel="stylesheet" href="./styles/main.css" />
+    <link rel="stylesheet" href="./styles/editor.css" />
+    <link rel="stylesheet" href="./styles/viewport.css" />
+    <link rel="stylesheet" href="./styles/panels.css?v=ui22" />
+    <link rel="stylesheet" href="./styles/studio.css?v=ui21" />
+    <link rel="stylesheet" href="./styles/toolbox.css" />
+    <link rel="stylesheet" href="./styles/modeltools.css" />
+</head>
+<body>
+    <div class="editor-shell">
+        <header id="toolbar" class="toolbar"></header>
+
+        <div class="workspace-row">
+            <aside id="hierarchy-panel" class="side-panel"></aside>
+            <div id="resizer-left" class="resizer-v"></div>
+
+            <main class="center-column">
+                <nav id="document-tabs" class="document-tabs" aria-label="Open documents"></nav>
+                <div id="viewport-container" class="viewport-wrap">
+                    <div id="script-document" class="script-document" hidden></div>
+                </div>
+                <div id="resizer-bottom" class="resizer-h"></div>
+                <section id="bottom-drawer" class="bottom-drawer">
+                    <div id="bottom-tabs" class="drawer-tabs">
+                        <button class="drawer-tab active" data-tab="assets">Assets</button>
+                        <button class="drawer-tab" data-tab="toolbox">Toolbox</button>
+                        <button class="drawer-tab" data-tab="scripts">Scripts</button>
+                        <button class="drawer-tab" data-tab="animation">Animation</button>
+                        <button class="drawer-tab" data-tab="console">Console</button>
+                    </div>
+                    <div id="bottom-body" class="drawer-body"></div>
+                </section>
+            </main>
+
+            <div id="resizer-right" class="resizer-v"></div>
+            <aside id="inspector-panel" class="side-panel"></aside>
+        </div>
+
+        <footer class="status-bar">
+            <span id="status-left">Aurora 3D Engine &bull; Local Offline Workspace (IndexedDB)</span>
+            <span id="stats-bar">FPS -- | -- ms | Draws -- | Tris -- | Objects --</span>
+        </footer>
+    </div>
+
+    <div id="toast-container" class="toast-container"></div>
+    <script type="module" src="./src/main.js?v=ui25"></script>
+</body>
+</html>

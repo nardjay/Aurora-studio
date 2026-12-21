@@ -1,0 +1,82 @@
+:root {
+    --bg-0: #0d1016;
+    --bg-1: #141922;
+    --bg-2: #1c2330;
+    --bg-3: #252f40;
+    --border: #2a3447;
+    --text-0: #eef2f8;
+    --text-1: #9aa7bd;
+    --text-2: #68768e;
+    --accent: #4f86f7;
+    --accent-hover: #6799ff;
+    --success: #22c55e;
+    --warn: #f59e0b;
+    --danger: #ef4444;
+    --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: var(--bg-0);
+    color: var(--text-0);
+    font-family: var(--font-sans);
+    font-size: 12px;
+    user-select: none;
+}
+
+button, input, select, textarea {
+    font-family: inherit;
+    font-size: 12px;
+    color: var(--text-0);
+}
+
+input[type="text"], input[type="number"], select, textarea {
+    background: var(--bg-0);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 3px 6px;
+    outline: none;
+}
+
+input[type="text"]:focus, input[type="number"]:focus, select:focus, textarea:focus {
+    border-color: var(--accent);
+}
+
+input[type="color"] {
+    width: 44px;
+    height: 22px;
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    background: var(--bg-0);
+    padding: 1px;
+    cursor: pointer;
+}
+
+input[type="range"] {
+    accent-color: var(--accent);
+    cursor: pointer;
+}
+
+::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+}
+::-webkit-scrollbar-track {
+    background: var(--bg-1);
+}
+::-webkit-scrollbar-thumb {
+    background: var(--bg-3);
+    border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+    background: #3a4760;
+}

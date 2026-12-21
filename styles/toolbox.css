@@ -1,0 +1,102 @@
+/* Toolbox tab - built-in procedural model browser. */
+
+.toolbox-toolbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+    flex-wrap: wrap;
+}
+
+.toolbox-search {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    background: var(--bg-2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 4px 8px;
+    min-width: 220px;
+    color: var(--text-2);
+}
+.toolbox-search:focus-within { border-color: var(--accent); }
+.toolbox-search input {
+    flex: 1;
+    min-width: 0;
+    background: transparent;
+    border: none;
+    outline: none;
+    color: var(--text-0);
+    font-size: 12px;
+}
+.toolbox-search input::placeholder { color: var(--text-2); }
+
+.toolbox-filters { display: flex; gap: 4px; flex-wrap: wrap; }
+
+.toolbox-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+    gap: 6px;
+}
+
+.toolbox-card {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: var(--bg-2);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 7px 8px;
+    cursor: pointer;
+    text-align: left;
+    font: inherit;
+    color: var(--text-1);
+}
+.toolbox-card:hover { border-color: var(--accent); background: var(--bg-3); }
+
+.toolbox-card-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+    background: var(--bg-3);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--accent);
+}
+
+.toolbox-card-meta {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+}
+.toolbox-card-name {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-0);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.toolbox-card-sub { font-size: 10px; color: var(--text-2); }
+
+.toolbox-card-add { display: flex; color: var(--text-2); }
+.toolbox-card:hover .toolbox-card-add { color: var(--accent); }
+
+.toolbox-empty {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 24px 12px;
+    text-align: center;
+    color: var(--text-2);
+}
+.toolbox-empty strong { color: var(--text-1); font-size: 12px; }
+.toolbox-empty span { font-size: 11px; }

@@ -1,0 +1,7 @@
+{
+  "format": "aurora-3d-project",
+  "version": "1.0.0",
+  "id": "proj_starter_example",
+  "name": "Example Orbit Demo",
+  "activeSceneId": "scn_main"
+}

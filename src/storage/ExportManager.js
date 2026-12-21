@@ -1,0 +1,629 @@
+/**
+ * ExportManager.js - Exports & imports full project ZIP archives and standalone playable HTML games.
+ */
+
+import { createZip, readZip } from './ZipUtil.js';
+import { sanitizeFilename, downloadBlob, generateId, arrayBufferToBase64 } from '../utils/Helpers.js';
+
+export class ExportManager {
+    constructor(engine) {
+        this.engine = engine;
+    }
+
+    /**
+     * Build a complete project ZIP archive Uint8Array.
+     */
+    async buildProjectZip(project, assets = []) {
+        const entries = [];
+        const manifest = {
+            format: 'aurora-3d-project',
+            version: '1.0.0',
+            id: project.id,
+            name: project.name,
+            activeSceneId: project.activeSceneId,
+            createdAt: project.createdAt,
+            updatedAt: Date.now(),
+            assetFolders: project.assetFolders || [],
+            assets: assets.map((a) => ({
+                id: a.id,
+                name: a.name,
+                type: a.type,
+                folder: a.folder || '/',
+                mimeType: a.mimeType || 'application/octet-stream',
+                size: a.size || 0,
+                filePath: `assets/${sanitizeFilename(a.id + '_' + a.name)}`
+            }))
+        };
+
+        entries.push({ path: 'project.json', data: JSON.stringify(manifest, null, 2) });
+
+        // Scenes
+        for (const scene of project.scenes || []) {
+            entries.push({
+                path: `scenes/${sanitizeFilename(scene.id || scene.name)}_${sanitizeFilename(scene.name)}.scene.json`,
+                data: JSON.stringify(scene, null, 2)
+            });
+        }
+
+        // Scripts
+        for (const script of project.scripts || []) {
+            entries.push({
+                path: `scripts/${sanitizeFilename(script.id)}_${sanitizeFilename(script.name)}`,
+                data: script.source || ''
+            });
+        }
+        entries.push({
+            path: 'scripts/_manifest.json',
+            data: JSON.stringify((project.scripts || []).map((s) => ({
+                id: s.id,
+                name: s.name,
+                filePath: `scripts/${sanitizeFilename(s.id)}_${sanitizeFilename(s.name)}`
+            })), null, 2)
+        });
+
+        // Animations
+        if (project.animations) {
+            entries.push({
+                path: 'animations/clips.json',
+                data: JSON.stringify(project.animations, null, 2)
+            });
+        }
+
+        // Binary Assets
+        for (const asset of assets) {
+            if (asset.data) {
+                entries.push({
+                    path: `assets/${sanitizeFilename(asset.id + '_' + asset.name)}`,
+                    data: new Uint8Array(asset.data)
+                });
+            }
+        }
+
+        return createZip(entries);
+    }
+
+    async exportProjectZip(project, assets = []) {
+        const zipBytes = await this.buildProjectZip(project, assets);
+        const blob = new Blob([zipBytes], { type: 'application/zip' });
+        const filename = `${sanitizeFilename(project.name)}.aurora.zip`;
+        downloadBlob(blob, filename);
+        return filename;
+    }
+
+    /**
+     * Import a project ZIP archive back into a structured { project, assets } object.
+     */
+    async importProjectZip(arrayBuffer) {
+        const files = await readZip(arrayBuffer);
+        const decoder = new TextDecoder();
+
+        const projectFile = files.get('project.json');
+        if (!projectFile) {
+            throw new Error('ZIP archive is missing project.json');
+        }
+        const manifest = JSON.parse(decoder.decode(projectFile));
+
+        const scenes = [];
+        for (const [path, bytes] of files.entries()) {
+            if (path.startsWith('scenes/') && path.endsWith('.json')) {
+                scenes.push(JSON.parse(decoder.decode(bytes)));
+            }
+        }
+
+        const scripts = [];
+        const scriptManifestBytes = files.get('scripts/_manifest.json');
+        if (scriptManifestBytes) {
+            const list = JSON.parse(decoder.decode(scriptManifestBytes));
+            for (const item of list) {
+                const raw = files.get(item.filePath);
+                if (raw) {
+                    scripts.push({
+                        id: item.id,
+                        name: item.name,
+                        source: decoder.decode(raw),
+                        updatedAt: Date.now()
+                    });
+                }
+            }
+        } else {
+            for (const [path, bytes] of files.entries()) {
+                if (path.startsWith('scripts/') && path.endsWith('.js')) {
+                    scripts.push({
+                        id: generateId('scr'),
+                        name: path.replace('scripts/', ''),
+                        source: decoder.decode(bytes),
+                        updatedAt: Date.now()
+                    });
+                }
+            }
+        }
+
+        let animations = null;
+        const animBytes = files.get('animations/clips.json');
+        if (animBytes) {
+            animations = JSON.parse(decoder.decode(animBytes));
+        }
+
+        const newProjectId = generateId('proj');
+        const project = {
+            id: newProjectId,
+            name: `${manifest.name || 'Imported Project'}`,
+            activeSceneId: scenes.find((s) => s.id === manifest.activeSceneId)?.id || scenes[0]?.id || null,
+            scenes,
+            scripts,
+            animations,
+            assetFolders: manifest.assetFolders || [],
+            createdAt: Date.now(),
+            updatedAt: Date.now()
+        };
+
+        const assets = [];
+        for (const meta of manifest.assets || []) {
+            const raw = files.get(meta.filePath);
+            if (!raw) continue;
+            assets.push({
+                id: meta.id,
+                projectId: newProjectId,
+                name: meta.name,
+                type: meta.type,
+                folder: meta.folder || '/',
+                mimeType: meta.mimeType || 'application/octet-stream',
+                size: raw.byteLength,
+                data: raw.buffer.slice(raw.byteOffset, raw.byteOffset + raw.byteLength)
+            });
+        }
+
+        return { project, assets };
+    }
+
+    /**
+     * Generate and download a standalone playable HTML game package ZIP.
+     * Embeds vendored Three.js + pure-JS runtime + scene data + scripts + assets.
+     */
+    async exportStandaloneGameZip(project, activeScene, assets = []) {
+        const zipBytes = await this.buildStandaloneGameZip(project, activeScene, assets);
+        const filename = sanitizeFilename(project.name || 'aurora-game') + '-game.zip';
+        downloadBlob(new Blob([zipBytes], { type: 'application/zip' }), filename);
+        return filename;
+    }
+
+    async buildStandaloneGameZip(project, activeScene, assets = []) {
+        const entries = [];
+        const safeName = sanitizeFilename(project.name || 'aurora-game');
+
+        const loadFile = async path => {
+            const response = await fetch(path);
+            if (!response.ok) throw new Error('Could not include ' + path);
+            return response;
+        };
+        const threeSource = new Uint8Array(await (await loadFile('./vendor/three/three.module.min.js')).arrayBuffer());
+        entries.push({ path: 'vendor/three.module.min.js', data: threeSource });
+
+        // Embed assets map
+        const embeddedAssets = {};
+        for (const asset of assets) {
+            if (!asset.data) continue;
+            const path = `assets/${sanitizeFilename(asset.id + '_' + asset.name)}`;
+            entries.push({ path, data: new Uint8Array(asset.data) });
+            embeddedAssets[asset.id] = {
+                path: `./${path}`,
+                type: asset.type,
+                mimeType: asset.mimeType || 'application/octet-stream'
+            };
+        }
+
+        const gameData = {
+            name: project.name,
+            scene: activeScene,
+            scripts: project.scripts || [],
+            animations: project.animations || null,
+            assets: embeddedAssets
+        };
+        entries.push({ path: 'game-data.json', data: JSON.stringify(gameData, null, 2) });
+
+        entries.push({
+            path: 'style.css',
+            data: `html,body{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:#0e1116;font-family:system-ui,sans-serif;}
+#game-root{width:100%;height:100%;}
+#hud{position:fixed;top:12px;left:12px;color:#e6edf3;background:rgba(13,17,23,0.72);border:1px solid rgba(255,255,255,0.12);padding:6px 12px;border-radius:6px;font-size:12px;pointer-events:none;}`
+        });
+
+        entries.push({
+            path: 'runtime.js',
+            data: this._buildStandaloneRuntimeJs()
+        });
+
+        entries.push({
+            path: 'index.html',
+            data: `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1.0" />
+<title>${project.name} - Aurora 3D Game</title>
+<link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+<div id="game-root"></div>
+<script type="module" src="./runtime.js"></script>
+</body>
+</html>`
+        });
+
+        for (const path of ['addons/loaders/GLTFLoader.js', 'addons/loaders/OBJLoader.js', 'addons/utils/BufferGeometryUtils.js']) {
+            const response = await loadFile('./vendor/three/' + path);
+            entries.push({ path: 'vendor/' + path, data: await response.text() });
+        }
+
+        // Include the same camera and UI layout used in Studio.
+        const [playCameraSource, uiLayoutSource] = await Promise.all([
+            loadFile('./src/runtime/PlayCameraController.js').then(r => {
+                if (!r.ok) throw new Error('Could not include the play camera');
+                return r.text();
+            }),
+            loadFile('./src/editor/UILayout.js').then(r => {
+                if (!r.ok) throw new Error('Could not include the UI layout');
+                return r.text();
+            })
+        ]);
+        entries.push({ path: 'runtime/PlayCameraController.js', data: playCameraSource.replace('../../vendor/three/three.module.min.js', '../vendor/three.module.min.js') });
+        entries.push({ path: 'ui-layout.js', data: uiLayoutSource });
+
+        for (const name of ['RigidBody.js', 'Collider.js', 'PhysicsWorld.js']) {
+            const response = await loadFile('./src/physics/' + name);
+            entries.push({ path: 'physics/' + name, data: await response.text() });
+        }
+        entries.push({ path: 'serve.py', data: "from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer\nfrom pathlib import Path\nimport os\nos.chdir(Path(__file__).resolve().parent)\nprint('Open http://localhost:8000')\nThreadingHTTPServer(('127.0.0.1', 8000), SimpleHTTPRequestHandler).serve_forever()\n" });
+        entries.push({ path: 'README.txt', data: 'Run python serve.py, then open http://localhost:8000 in your browser.\nUse Ctrl+C in the terminal to stop the server.\n' });
+        return createZip(entries);
+    }
+
+    _buildStandaloneRuntimeJs() {
+        return `import * as THREE from './vendor/three.module.min.js';
+import { PhysicsWorld } from './physics/PhysicsWorld.js';
+import { PlayCameraController } from './runtime/PlayCameraController.js';
+import { uiLayout } from './ui-layout.js';
+import { GLTFLoader } from './vendor/addons/loaders/GLTFLoader.js';
+import { OBJLoader } from './vendor/addons/loaders/OBJLoader.js';
+
+const DEG2RAD = Math.PI / 180;
+
+async function boot() {
+    const resp = await fetch('./game-data.json');
+    const data = await resp.json();
+
+    const root = document.getElementById('game-root');
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    root.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(data.scene?.settings?.skyColor || '#1e2430');
+    scene.add(new THREE.AmbientLight(0xdce6ff, data.scene?.settings?.ambientIntensity ?? 0.4));
+    scene.add(new THREE.HemisphereLight(0xaecbff, 0x2a2f3a, 0.35));
+
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 2000);
+    camera.position.set(8, 6, 10);
+    camera.lookAt(0, 0.8, 0);
+
+    const physics = new PhysicsWorld();
+    const entities = data.scene?.entities || [];
+    const objMap = new Map();
+    const entityMap = new Map();
+
+    const texLoader = new THREE.TextureLoader();
+    const gltfLoader = new GLTFLoader();
+    const objLoader = new OBJLoader();
+
+    for (const ent of entities) {
+        entityMap.set(ent.id, ent);
+        let obj = new THREE.Group();
+        if (['cube','box','sphere','cylinder','plane','cone','torus','capsule'].includes(ent.type)) {
+            let geom;
+            switch (ent.type) {
+                case 'sphere': geom = new THREE.SphereGeometry(0.5, 24, 18); break;
+                case 'capsule': geom = new THREE.CapsuleGeometry(0.35, 0.8, 8, 16); break;
+                case 'cylinder': geom = new THREE.CylinderGeometry(0.5, 0.5, 1, 24); break;
+                case 'plane': geom = new THREE.PlaneGeometry(1, 1); break;
+                case 'cone': geom = new THREE.ConeGeometry(0.5, 1, 24); break;
+                case 'torus': geom = new THREE.TorusGeometry(0.5, 0.18, 16, 36); break;
+                default: geom = new THREE.BoxGeometry(1, 1, 1);
+            }
+            const m = ent.material || {};
+            const mat = new THREE.MeshStandardMaterial({
+                color: m.color || '#6e8efb',
+                metalness: m.metalness ?? 0.15,
+                roughness: m.roughness ?? 0.5,
+                opacity: m.opacity ?? 1,
+                transparent: Boolean(m.transparent || (m.opacity ?? 1) < 1),
+                emissive: m.emissive || '#000000',
+                emissiveIntensity: m.emissiveIntensity ?? 0,
+                side: m.side === 'double' ? THREE.DoubleSide : THREE.FrontSide
+            });
+            if (m.mapAssetId && data.assets[m.mapAssetId]) {
+                texLoader.load(data.assets[m.mapAssetId].path, (t) => {
+                    t.colorSpace = THREE.SRGBColorSpace;
+                    mat.map = t;
+                    mat.needsUpdate = true;
+                });
+            }
+            obj = new THREE.Mesh(geom, mat);
+            obj.castShadow = ent.castShadow !== false;
+            obj.receiveShadow = ent.receiveShadow !== false;
+        } else if (ent.type === 'model' && data.assets[ent.modelAssetId]) {
+            const asset = data.assets[ent.modelAssetId];
+            try {
+                let model;
+                if ((ent.modelFormat || asset.path.split('.').pop()).toLowerCase() === 'obj') {
+                    model = objLoader.parse(await (await fetch(asset.path)).text());
+                } else {
+                    model = (await gltfLoader.loadAsync(asset.path)).scene;
+                }
+                model.traverse(child => {
+                    if (child.isMesh) {
+                        child.castShadow = ent.castShadow !== false;
+                        child.receiveShadow = ent.receiveShadow !== false;
+                        child.userData.entityId = ent.id;
+                    }
+                });
+                obj.add(model);
+            } catch (err) { console.error('Model could not be loaded', ent.name, err); }
+        } else if (ent.type === 'directionalLight') {
+            obj = new THREE.DirectionalLight(ent.light?.color || '#ffffff', ent.light?.intensity ?? 1.4);
+            obj.castShadow = ent.light?.castShadow !== false;
+        } else if (ent.type === 'pointLight') {
+            obj = new THREE.PointLight(ent.light?.color || '#ffffff', ent.light?.intensity ?? 1.5, ent.light?.distance ?? 20);
+        } else if (ent.type === 'spotLight') {
+            obj = new THREE.SpotLight(ent.light?.color || '#ffffff', ent.light?.intensity ?? 2.0, ent.light?.distance ?? 25);
+        } else if (ent.type === 'camera') {
+            obj = new THREE.PerspectiveCamera(ent.camera?.fov ?? 60, window.innerWidth / window.innerHeight, 0.1, 1000);
+        }
+        obj.userData.entityId = ent.id;
+        obj.name = ent.name;
+        obj.visible = ent.visible !== false;
+        obj.position.set(ent.position?.[0] ?? 0, ent.position?.[1] ?? 0, ent.position?.[2] ?? 0);
+        obj.rotation.set((ent.rotation?.[0] ?? 0) * DEG2RAD, (ent.rotation?.[1] ?? 0) * DEG2RAD, (ent.rotation?.[2] ?? 0) * DEG2RAD);
+        obj.scale.set(ent.scale?.[0] ?? 1, ent.scale?.[1] ?? 1, ent.scale?.[2] ?? 1);
+        objMap.set(ent.id, obj);
+    }
+
+    for (const ent of entities) {
+        const obj = objMap.get(ent.id);
+        const parent = ent.parentId ? objMap.get(ent.parentId) : null;
+        if (parent) parent.add(obj);
+        else scene.add(obj);
+
+        if (ent.physics?.enabled) {
+            const c = ent.physics.collider || {};
+            physics.addBody(ent.id, ent.physics, {
+                shape: c.shape || 'box', isTrigger: c.isTrigger,
+                offset: { x: c.offset?.[0] || 0, y: c.offset?.[1] || 0, z: c.offset?.[2] || 0 },
+                size: { x: c.size?.[0] ?? 1, y: c.size?.[1] ?? 1, z: c.size?.[2] ?? 1 },
+                radius: c.radius ?? 0.5, height: c.height ?? 1.5
+            }, obj);
+        }
+    }
+
+    const bindings = { moveForward: ['KeyW','ArrowUp'], moveBackward: ['KeyS','ArrowDown'], moveLeft: ['KeyA','ArrowLeft'], moveRight: ['KeyD','ArrowRight'], sprint: ['ShiftLeft','ShiftRight'] };
+    const keys = new Set();
+    const isDown = key => keys.has(key) || (bindings[key] || []).some(c => keys.has(c));
+    const pressed = new Set();
+    let followTarget = null;
+    let elapsed = 0;
+    const manager = {
+        getObject3D: id => objMap.get(id),
+        getEntity: id => entityMap.get(id),
+        getPickableObjects: () => {
+            const meshes = [];
+            for (const obj of objMap.values()) if (obj.visible) obj.traverse(o => {
+                if (o.isMesh && !meshes.includes(o)) meshes.push(o);
+            });
+            return meshes;
+        }
+    };
+    const playCamera = new PlayCameraController({
+        active: camera, domElement: renderer.domElement, controls: { target: new THREE.Vector3(), enabled: true }
+    }, manager, () => followTarget);
+    const uiRoot = document.createElement('div');
+    Object.assign(uiRoot.style, { position: 'fixed', inset: '0', pointerEvents: 'none', overflow: 'hidden', zIndex: '2', fontFamily: 'system-ui' });
+    document.body.append(uiRoot);
+    const clicks = new Map();
+    const uiElements = data.scene?.settings?.uiElements || [];
+    const findUI = key => uiElements.find(e => e.id === key || e.name === key);
+    function renderUI() {
+        uiRoot.replaceChildren();
+        function draw(parent, id, seen = new Set()) {
+            for (const e of uiElements.filter(item => (item.parentId || null) === id && item.visible !== false)) {
+                if (seen.has(e.id)) continue;
+                const next = new Set(seen); next.add(e.id);
+                const el = document.createElement(e.type === 'Button' ? 'button' : e.type === 'TextBox' ? 'input' : 'div');
+                Object.assign(el.style, { position: 'absolute', display: 'flex', alignItems: 'center', boxSizing: 'border-box',
+                    overflow: 'hidden', pointerEvents: e.type === 'Button' || e.type === 'TextBox' ? 'auto' : 'none', border: '0' }, uiLayout(e).style);
+                if (e.type === 'TextBox') {
+                    el.value = e.text || '';
+                    el.addEventListener('input', () => { e.text = el.value; });
+                } else if (e.type === 'ProgressBar') {
+                    const fill = document.createElement('div');
+                    Object.assign(fill.style, { width: Math.max(0, Math.min(1, e.value || 0)) * 100 + '%', height: '100%', background: e.fillColor || '#69a8ff' });
+                    el.append(fill);
+                } else if (e.type !== 'Frame') el.textContent = e.text || '';
+                if (e.type === 'Button') {
+                    el.disabled = e.enabled === false;
+                    el.addEventListener('click', () => { for (const cb of clicks.get(e.id) || []) cb(); });
+                }
+                parent.append(el);
+                if (e.type === 'Frame') draw(el, e.id, next);
+            }
+        }
+        draw(uiRoot, null);
+    }
+    renderUI();
+    window.addEventListener('keydown', (e) => {
+        if (!keys.has(e.code)) pressed.add(e.code);
+        keys.add(e.code);
+        if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+    });
+    window.addEventListener('keyup', (e) => keys.delete(e.code));
+
+    function spawnObject(type = 'cube', options = {}) {
+        const id = 'runtime_' + (++spawnCount);
+        let geometry;
+        switch (type) {
+            case 'sphere': geometry = new THREE.SphereGeometry(0.5, 24, 18); break;
+            case 'capsule': geometry = new THREE.CapsuleGeometry(0.35, 0.8, 8, 16); break;
+            case 'cylinder': geometry = new THREE.CylinderGeometry(0.5, 0.5, 1, 24); break;
+            case 'plane': geometry = new THREE.PlaneGeometry(1, 1); break;
+            case 'cone': geometry = new THREE.ConeGeometry(0.5, 1, 24); break;
+            case 'torus': geometry = new THREE.TorusGeometry(0.5, 0.18, 16, 36); break;
+            case 'cube': case 'box': geometry = new THREE.BoxGeometry(1, 1, 1); break;
+            default: return null;
+        }
+        const m = options.material || {};
+        const obj = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
+            color: m.color || '#6e8efb', roughness: m.roughness ?? 0.5, metalness: m.metalness ?? 0.15,
+            emissive: m.emissive || '#000000', emissiveIntensity: m.emissiveIntensity ?? 0
+        }));
+        obj.name = options.name || type;
+        obj.userData.entityId = id;
+        obj.position.fromArray(options.position || [0, 0, 0]);
+        obj.scale.fromArray(options.scale || [1, 1, 1]);
+        if (options.rotation) obj.rotation.set(...options.rotation.map(v => v * DEG2RAD));
+        obj.castShadow = options.castShadow !== false;
+        obj.receiveShadow = options.receiveShadow !== false;
+        scene.add(obj);
+        objMap.set(id, obj);
+        entityMap.set(id, { ...options, id, type, name: obj.name });
+        return { id, name: obj.name };
+    }
+    function destroyObject(id) {
+        const obj = objMap.get(id);
+        if (!obj) return false;
+        obj.removeFromParent();
+        obj.geometry?.dispose();
+        if (obj.material && !Array.isArray(obj.material)) obj.material.dispose();
+        physics.removeBody(id);
+        objMap.delete(id);
+        entityMap.delete(id);
+        return true;
+    }
+    let spawnCount = 0;
+    const scriptMap = new Map((data.scripts || []).map((s) => [s.id, s]));
+    const activeScripts = [];
+    for (const ent of entities) {
+        for (const sid of ent.scripts || []) {
+            const scr = scriptMap.get(sid);
+            if (!scr) continue;
+            const url = URL.createObjectURL(new Blob([scr.source], { type: 'text/javascript' }));
+            try {
+                const mod = await import(url);
+                const inst = typeof mod.default === 'function' ? new mod.default() : (mod.default || mod);
+                const api = {
+                    entityId: ent.id,
+                    get time() { return elapsed; },
+                    camera: {
+                        follow: (id = ent.id) => { followTarget = id; },
+                        stopFollow: () => { followTarget = null; playCamera.stop(); },
+                        setClickToMove: value => playCamera.setClickToMove(value)
+                    },
+                    character: {
+                        getMoveDirection: (x,z) => playCamera.moveDirection(x,z,ent.id),
+                        isGrounded: (slope = 50) => physics.isGrounded(ent.id, slope),
+                        move: (x,z,opts = {}) => {
+                            const b = physics.getBody(ent.id)?.body;
+                            if (!b || b.type !== 'dynamic') return false;
+                            const len = Math.max(1, Math.hypot(x,z)), speed = opts.speed ?? 5;
+                            b.velocity.x = x / len * speed; b.velocity.z = z / len * speed; return true;
+                        },
+                        jump: (speed = 7, slope = 50) => {
+                            const b = physics.getBody(ent.id)?.body;
+                            if (!b || !physics.isGrounded(ent.id, slope)) return false;
+                            b.velocity.y = speed; return true;
+                        }
+                    },
+                    ui: {
+                        setText: (key, value) => { const e = findUI(key); if (e && e.text !== String(value)) { e.text = String(value); renderUI(); } },
+                        getText: key => findUI(key)?.text || '',
+                        setVisible: (key, value) => { const e = findUI(key); if (e) { e.visible = Boolean(value); renderUI(); } },
+                        setValue: (key, value) => { const e = findUI(key); if (e) { e.value = Math.max(0, Math.min(1, value)); renderUI(); } },
+                        onClick: (key, cb) => {
+                            const e = findUI(key); if (!e) return () => {};
+                            if (!clicks.has(e.id)) clicks.set(e.id, new Set());
+                            clicks.get(e.id).add(cb); return () => clicks.get(e.id)?.delete(cb);
+                        }
+                    },
+                    spawnObject, destroyObject,
+                    getChildren: (id = ent.id) => [...entityMap.values()].filter(e => e.parentId === id).map(e => ({ id: e.id, name: e.name })),
+                    findObject: key => {
+                        const e = entityMap.get(key) || [...entityMap.values()].find(item => item.name === key);
+                        return e ? { id: e.id, name: e.name, type: e.type } : null;
+                    },
+                    setRotation: (x,y,z,id=ent.id) => { const o = objMap.get(id); if (o) o.rotation.set(x*DEG2RAD,y*DEG2RAD,z*DEG2RAD); },
+                    getRotation: (id=ent.id) => { const o = objMap.get(id); return o ? {x:o.rotation.x/DEG2RAD,y:o.rotation.y/DEG2RAD,z:o.rotation.z/DEG2RAD} : {x:0,y:0,z:0}; },
+                    setScale: (x,y,z,id=ent.id) => { const o = objMap.get(id); if (o) o.scale.set(x,y,z); },
+                    getContacts: (id=ent.id) => physics.getContacts(id),
+                    applyForce: (x,y,z,id=ent.id) => physics.getBody(id)?.body.applyForce(x,y,z),
+                    getPosition: (id = ent.id) => { const o = objMap.get(id); return o ? { x: o.position.x, y: o.position.y, z: o.position.z } : { x:0,y:0,z:0 }; },
+                    setPosition: (x,y,z, id = ent.id) => {
+                        const o = objMap.get(id); if (o) o.position.set(x,y,z);
+                        const b = physics.getBody(id)?.body; if (b) Object.assign(b.position, {x,y,z});
+                    },
+                    translate: (dx,dy,dz, id = ent.id) => { const o = objMap.get(id); if (o) o.position.add(new THREE.Vector3(dx,dy,dz)); },
+                    rotate: (dx,dy,dz, id = ent.id) => { const o = objMap.get(id); if (o) { o.rotation.x += dx*DEG2RAD; o.rotation.y += dy*DEG2RAD; o.rotation.z += dz*DEG2RAD; } },
+                    input: {
+                        isKeyDown: c => keys.has(c), isKeyPressed: c => pressed.has(c),
+                        getAction: a => (bindings[a] || []).some(c => keys.has(c)),
+                        getAxis: (n,p) => (isDown(p)?1:0)-(isDown(n)?1:0)
+                    },
+                    setVelocity: (x,y,z,id=ent.id) => { const b = physics.getBody(id)?.body; if (b) Object.assign(b.velocity, { x,y,z }); },
+                    getVelocity: (id=ent.id) => ({ ...(physics.getBody(id)?.body.velocity || {x:0,y:0,z:0}) }),
+                    applyImpulse: (x,y,z,id=ent.id) => physics.getBody(id)?.body.applyImpulse(x,y,z),
+                    log: (...a) => console.log('[Game]', ...a)
+                };
+                if (typeof inst.onStart === 'function') inst.onStart(api);
+                activeScripts.push({ inst, api, entityId: ent.id, failed: false });
+            } catch (err) {
+                console.error('Script failed:', scr.name, err);
+            }
+        }
+    }
+
+    physics.onCollision(event => {
+        for (const script of activeScripts) {
+            if ((script.entityId === event.a || script.entityId === event.b) && typeof script.inst.onCollision === 'function') {
+                try { script.inst.onCollision(event, script.api); } catch (err) { console.error('Collision script failed', err); }
+            }
+        }
+    });
+    window.addEventListener('resize', () => {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    let last = performance.now();
+    function loop(now) {
+        requestAnimationFrame(loop);
+        const dt = Math.min(0.05, (now - last) / 1000);
+        last = now;
+        for (const s of activeScripts) {
+            if (!s.failed && typeof s.inst.onUpdate === 'function') {
+                try { s.inst.onUpdate(dt, s.api); }
+                catch (err) { s.failed = true; console.error('Game script update failed', err); }
+            }
+        }
+        physics.step(dt);
+        playCamera.update(objMap.get(followTarget) || null);
+        pressed.clear();
+        renderer.render(scene, camera);
+    }
+    requestAnimationFrame(loop);
+}
+
+boot();
+`;
+    }
+}
