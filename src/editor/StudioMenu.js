@@ -57,7 +57,7 @@ export class StudioMenu {
         const { backdrop, close } = this.dialog('Aurora Studio',
             '<div class="menu-intro"><span class="menu-logo">' + icon('studio', 26) + '</span><div><strong>Project workspace</strong><p>Open a saved project or create a new one.</p></div></div>' +
             '<form class="menu-create"><input type="text" placeholder="New project name" aria-label="New project name" required><button class="btn-primary" type="submit">' + icon('plus', 15) + ' Create</button></form>' +
-            '<div class="menu-sample-projects"><button class="script-small-btn prism-create">Create Prism Run</button><button class="script-small-btn tycoon-create">▶ Play Workshop Tycoon</button></div><div class="menu-section-title">Projects</div><div class="menu-projects">' +
+            '<div class="menu-sample-projects"><button class="script-small-btn prism-create">Create Prism Run</button><button class="script-small-btn tycoon-create">▶ Play Pizza Tycoon</button></div><div class="menu-section-title">Projects</div><div class="menu-projects">' +
             (projects.length ? projects.map(p => '<button class="menu-project" data-project="' + escapeHtml(p.id) + '">' + icon('folder', 20) +
                 '<span><strong>' + escapeHtml(p.name) + '</strong><small>' + (p.scenes || []).length + ' scene(s)</small></span>' +
                 (p.id === current ? '<em>Current</em>' : icon('chevronRight', 15)) + '</button>').join('') : '<p>No saved projects.</p>') +
@@ -82,10 +82,10 @@ export class StudioMenu {
             button.disabled = true;
             try {
                 await manager.saveCurrentProject();
-                await manager.createWorkshopTycoonProject();
+                await manager.createPizzaTycoonProject();
                 finish();
                 await this.editor.engine.runtime.play();
-                this.editor.toast('Workshop Tycoon is running.');
+                this.editor.toast('Pizza Tycoon is running.');
             } catch (err) { this.editor.toast(err.message, 'error'); }
             finally { button.disabled = false; }
         };

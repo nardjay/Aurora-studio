@@ -9,7 +9,7 @@ import { EventSystem } from './EventSystem.js';
 import { ResourceManager } from './ResourceManager.js';
 import { UndoManager } from './UndoManager.js';
 import { SceneManager } from './SceneManager.js?v=properties1';
-import { ProjectManager } from './ProjectManager.js?v=tycoon1';
+import { ProjectManager } from './ProjectManager.js?v=pizza-tycoon1';
 import { Renderer } from '../rendering/Renderer.js';
 import { EditorCamera } from '../rendering/Camera.js?v=nav26';
 import { LightingSystem } from '../rendering/Lighting.js?v=lighting10';
