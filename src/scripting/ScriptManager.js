@@ -3,7 +3,7 @@
  */
 
 import { ScriptLoader } from './ScriptLoader.js?v=ui20';
-import { createScriptContext } from './ScriptAPI.js?v=broadcast1';
+import { createScriptContext } from './ScriptAPI.js?v=collision-toggle1';
 import { ScriptMessageBus } from './ScriptMessageBus.js?v=1';
 import { generateId } from '../utils/Helpers.js';
 

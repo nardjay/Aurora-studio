@@ -26,6 +26,18 @@ assert.ok(ball.body.position.y >= 0.45, `Ball should not tunnel below ground (go
 assert.ok(ball.body.position.y < 3.0, `Ball should have fallen under gravity (got y=${ball.body.position.y})`);
 assert.ok(enterCount >= 1, `Expected at least one collision enter event (got ${enterCount})`);
 
+// Collision can be toggled per body without removing its physics body.
+const toggleWorld = new PhysicsWorld({ gravity: { x: 0, y: -9.81, z: 0 } });
+toggleWorld.addBody('toggle-ground', { type: 'static' }, { shape: 'box', offset: { x: 0, y: -0.5, z: 0 }, size: { x: 8, y: 1, z: 8 } });
+toggleWorld.addBody('toggle-player', { type: 'dynamic', position: { x: 0, y: 2, z: 0 } }, { shape: 'box', size: { x: 1, y: 2, z: 1 } });
+assert.equal(toggleWorld.isCollisionEnabled('toggle-player'), true);
+assert.equal(toggleWorld.setCollisionEnabled('toggle-player', false), true);
+assert.equal(toggleWorld.isCollisionEnabled('toggle-player'), false);
+for (let i = 0; i < 90; i++) toggleWorld.step(1 / 60);
+assert.ok(toggleWorld.getBody('toggle-player').body.position.y < -1, 'disabled collision lets the body pass through the floor');
+assert.equal(toggleWorld.setCollisionEnabled('toggle-player', true), true);
+assert.equal(toggleWorld.setCollisionEnabled('missing-body', false), false);
+
 // A rotated, scaled plane must have a thin vertical collision bound.
 const groundCollider = new Collider({ shape: 'box', size: { x: 1, y: 1, z: 1 } });
 const groundHalf = groundCollider.getHalfExtents({ x: 20, y: 20, z: 1 }, { x: -Math.PI / 2, y: 0, z: 0 });

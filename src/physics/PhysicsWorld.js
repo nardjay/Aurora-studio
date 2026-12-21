@@ -274,6 +274,7 @@ export class PhysicsWorld {
             id,
             body,
             collider,
+            collisionEnabled: true,
             scale: { x: scale.x ?? 1, y: scale.y ?? 1, z: scale.z ?? 1 },
             object3D
         };
@@ -293,6 +294,17 @@ export class PhysicsWorld {
 
     getBody(id) {
         return this.bodies.get(id) || null;
+    }
+
+    setCollisionEnabled(id, enabled) {
+        const entry = this.bodies.get(id);
+        if (!entry) return false;
+        entry.collisionEnabled = Boolean(enabled);
+        return true;
+    }
+
+    isCollisionEnabled(id) {
+        return this.bodies.get(id)?.collisionEnabled ?? false;
     }
 
     clear() {
@@ -390,6 +402,7 @@ export class PhysicsWorld {
                     // Keep collision event ordering consistent with body insertion order.
                     const ai = Math.min(i, j), bi = Math.max(i, j);
                     const entryA = list[ai], entryB = list[bi];
+                    if (entryA.collisionEnabled === false || entryB.collisionEnabled === false) continue;
                     if (!aabbOverlap(aabbs[ai], aabbs[bi])) continue;
                     const hit = detectCollision(entryA, entryB);
                     if (!hit) continue;

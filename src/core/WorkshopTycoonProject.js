@@ -14,6 +14,8 @@ const tycoonSource = `export default {
         this.hudClock = 0;
         this.message = 'Your first dropper is online. Products sell automatically!';
         this.messageClock = 4;
+        this.characterId = api.findObject('Factory Worker')?.id;
+        this.collisionEnabled = this.characterId ? api.physics.isCollisionEnabled(this.characterId) : true;
         this.bindShop(api);
         api.camera.follow();
         this.refreshUI(api);
@@ -49,6 +51,19 @@ const tycoonSource = `export default {
             this.messageClock = 2.5;
             this.refreshUI(api);
         });
+        api.ui.onClick('collisionToggle', () => {
+            this.collisionEnabled = !this.collisionEnabled;
+            api.physics.setCollisionEnabled(this.collisionEnabled, this.characterId);
+            if (this.collisionEnabled) {
+                api.setPosition(0, 1.1, 5, this.characterId);
+                api.setVelocity(0, 0, 0, this.characterId);
+                this.message = 'Character collisions enabled.';
+            } else {
+                this.message = 'No-collision mode: character can pass through the floor.';
+            }
+            this.messageClock = 3;
+            this.refreshUI(api);
+        });
     },
     refreshUI(api) {
         api.ui.setText('Cash', '$' + Math.floor(this.cash).toLocaleString());
@@ -56,6 +71,7 @@ const tycoonSource = `export default {
         api.ui.setText('buySpeed', this.speedLevel >= 4 ? 'MAX SPEED' : '⚡ Speed  ·  $' + (35 + this.speedLevel * 45));
         api.ui.setText('buyValue', this.valueLevel >= 4 ? 'MAX VALUE' : '✦ Product value  ·  $' + (50 + this.valueLevel * 65));
         api.ui.setText('buyDropper', this.dropperCount >= 4 ? 'ALL LANES BUILT' : '+ Add dropper  ·  $' + (80 + (this.dropperCount - 1) * 90));
+        api.ui.setText('collisionToggle', 'Collisions ' + (this.collisionEnabled ? 'ON' : 'OFF') + ' · toggle');
         api.ui.setText('Status', this.message || 'Products sell automatically. Invest to grow!');
     },
     onUpdate(dt, api) {
@@ -112,6 +128,7 @@ export function buildWorkshopTycoonProject() {
                 { id: 'buySpeed', name: 'buySpeed', type: 'Button', anchor: 'Top Right', x: 18, y: 86, width: 228, height: 42, fontSize: 14, textColor: '#ffffff', color: '#244b72', radius: 9, visible: true, text: '⚡ Speed  ·  $35' },
                 { id: 'buyValue', name: 'buyValue', type: 'Button', anchor: 'Top Right', x: 18, y: 136, width: 228, height: 42, fontSize: 14, textColor: '#ffffff', color: '#573e78', radius: 9, visible: true, text: '✦ Product value  ·  $50' },
                 { id: 'buyDropper', name: 'buyDropper', type: 'Button', anchor: 'Top Right', x: 18, y: 186, width: 228, height: 42, fontSize: 14, textColor: '#ffffff', color: '#25624f', radius: 9, visible: true, text: '+ Add dropper  ·  $80' },
+                { id: 'collisionToggle', name: 'collisionToggle', type: 'Button', anchor: 'Top Right', x: 18, y: 236, width: 228, height: 38, fontSize: 12, textColor: '#d4e4f5', color: '#34465c', radius: 9, visible: true, text: 'Collisions ON · toggle' },
                 { id: 'tycoon_status', name: 'Status', type: 'Label', anchor: 'Bottom Center', x: 0, y: 18, width: 520, height: 34, fontSize: 14, textColor: '#e5eefc', backgroundEnabled: true, color: '#17243c', radius: 10, visible: true, text: 'Products sell automatically. Invest to grow!' },
                 { id: 'tycoon_controls', name: 'Controls', type: 'Label', anchor: 'Bottom Left', x: 18, y: 18, width: 230, height: 24, fontSize: 11, textColor: '#9eb2d1', align: 'Left', visible: true, text: 'WASD MOVE  ·  SPACE JUMP  ·  SHIFT SPRINT' }
             ]
@@ -131,14 +148,20 @@ export function buildWorkshopTycoonProject() {
         material: { color, roughness: 0.58, metalness: 0.12, ...(options.emissive ? { emissive: options.emissive, emissiveIntensity: options.emissiveIntensity ?? 0.5 } : {}) },
         castShadow: true, receiveShadow: true, ...options
     });
+    const staticCollider = size => ({
+        enabled: true, type: 'static', useGravity: false,
+        collider: { shape: 'box', isTrigger: false, offset: [0, 0, 0], size }
+    });
 
     // A bright, compact factory lot with four visible conveyor lanes.
-    block('Factory plot', [0, -0.32, 0], [18, 0.55, 14], '#274b45');
+    block('Factory plot', [0, -0.32, 0], [18, 0.55, 14], '#274b45', { physics: staticCollider([18, 0.55, 14]) });
     block('Front trim', [0, -0.05, 7.1], [18, 0.12, 0.18], '#54d6b1', { emissive: '#12674f', emissiveIntensity: 0.55 });
     block('Back trim', [0, -0.05, -7.1], [18, 0.12, 0.18], '#54d6b1', { emissive: '#12674f', emissiveIntensity: 0.55 });
     for (let lane = 0; lane < 4; lane++) {
         const z = (lane - 1.5) * 1.55;
-        block('Conveyor lane ' + (lane + 1), [0, 0.03, z], [12.8, 0.18, 1.36], lane === 0 ? '#29384e' : '#35445b');
+        block('Conveyor lane ' + (lane + 1), [0, 0.03, z], [12.8, 0.18, 1.36], lane === 0 ? '#29384e' : '#35445b', {
+            physics: staticCollider([12.8, 0.18, 1.36])
+        });
         for (let x = -5.5; x <= 5.5; x += 1.1) {
             block('Conveyor roller', [x, 0.14, z], [0.08, 0.04, 1.28], '#60a5b8');
         }
@@ -164,12 +187,12 @@ export function buildWorkshopTycoonProject() {
 
     // A controllable built-in block character gives the tycoon a real player avatar.
     const characterScriptId = generateId('scr');
-    const character = add('group', 'Factory Worker', [0, 2.8, 5], [1, 1, 1], {
+    const character = add('group', 'Factory Worker', [0, 1.1, 5], [0.4, 0.4, 0.4], {
         rotation: [0, 180, 0],
         scripts: [characterScriptId],
         physics: {
             enabled: true, type: 'dynamic', mass: 1, useGravity: true, friction: 0.5, restitution: 0,
-            collider: { shape: 'box', size: [3.9, 5.2, 1.1], offset: [0, -0.25, 0], isTrigger: false }
+            collider: { shape: 'box', size: [3.9, 5.2, 1.1], offset: [0, -0.1, 0], isTrigger: false }
         }
     });
     const skin = '#f2be78', shirt = '#49a6d8', pants = '#35486c', dark = '#202432';

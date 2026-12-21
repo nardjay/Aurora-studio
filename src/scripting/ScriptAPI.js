@@ -172,6 +172,10 @@ export function createScriptContext({
         },
 
         // Physics helpers
+        physics: Object.freeze({
+            setCollisionEnabled: (enabled, id = entityId) => physics.setCollisionEnabled(id, enabled),
+            isCollisionEnabled: (id = entityId) => physics.isCollisionEnabled(id)
+        }),
         getContacts(id = entityId) {
             return physics.getContacts(id);
         },

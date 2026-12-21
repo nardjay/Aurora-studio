@@ -19,7 +19,11 @@ assert.ok(ui.some(element => element.id === 'buyValue' && element.type === 'Butt
 const character = scene.entities.find(entity => entity.name === 'Factory Worker');
 const characterScript = project.scripts.find(item => item.id === character?.scripts?.[0]);
 assert.ok(character?.physics?.enabled, 'the game includes a physics-enabled player character');
+assert.deepEqual(character.scale, [0.4, 0.4, 0.4], 'the player character is scaled down to fit the factory');
 assert.ok(characterScript?.source.includes('api.character.getMoveDirection'), 'the character supports camera-relative movement');
+assert.ok(script.source.includes('api.physics.setCollisionEnabled'), 'the in-game collision toggle controls the player collider');
+assert.ok(ui.some(element => element.id === 'collisionToggle' && element.type === 'Button'), 'the game exposes a collision on/off button');
+assert.ok(scene.entities.find(entity => entity.name === 'Factory plot')?.physics?.enabled, 'the factory floor has a static collider');
 assert.equal(project.animations.clips[0]?.name, 'Factory Worker Idle', 'an idle animation preset is included');
 assert.ok(project.animations.clips[0].tracks.some(track => track.entityId === scene.entities.find(entity => entity.name === 'Head')?.id),
     'the idle preset animates the character head');

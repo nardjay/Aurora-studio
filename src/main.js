@@ -2,7 +2,7 @@
  * main.js - Bootstraps Aurora 3D Engine and connects the editor UI.
  */
 
-import { Engine } from './core/Engine.js?v=tycoon1';
+import { Engine } from './core/Engine.js?v=collision-toggle1';
 import { Editor } from './editor/Editor.js?v=tycoon1';
 
 async function bootstrap() {
